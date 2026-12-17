@@ -282,3 +282,29 @@ def test_a_track_replays_the_same_game(tmp_path, demo):
     b.play_track(again)
     assert (ram(b), b.image_crc(), b.registers()) == ref
     assert 49 < b.fps() < 61
+
+
+@pytest.mark.skipif(not (ROOT / "build" / "player.exe").is_file(), reason="needs build/player.exe")
+def test_the_exe_replays_a_track_as_the_harness(tmp_path, demo):
+    """player.exe --prueba with a track: the C reader of the format and the input of the player, against the harness."""
+    nex, _ = demo
+    d = tmp_path / "pack"
+    d.mkdir()
+    (d / "demo.nex").write_bytes(nex.read_bytes())
+    (d / "demo.toml").write_text((ROOT / "example" / "demo.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    subprocess.run([sys.executable, str(ROOT / "pack.py"), str(d / "demo.nex"), "--no-check"], check=True, capture_output=True)
+    rnd = random.Random(8)
+    track = Track.new(nex.read_bytes(), rom.rom())
+    for _ in range(120):
+        state = bytes(rnd.choice([0, 0, 1, 2, 4, 16]) if i in (5, 7) else rnd.choice([0, 0, 0, 3]) for i in range(8)) + bytes([rnd.choice([0, 1, 2, 8, 17])])
+        track.frames += [state] * rnd.randint(1, 15)
+    track.save(tmp_path / "t.nxr")
+    a = fresh(nex)
+    a.play_track(track)
+    subprocess.run([str(d / "demo.exe"), "--prueba", str(len(track.frames)), str(tmp_path / "out.bin"), str(tmp_path / "t.nxr")], check=True, timeout=60)
+    assert (tmp_path / "out.bin").read_bytes()[:320 * 256 * 4] == a.pixels()
+    other = Track.new(nex.read_bytes() + b"x", rom.rom())
+    other.frames = track.frames
+    other.save(tmp_path / "other.nxr")
+    r = subprocess.run([str(d / "demo.exe"), "--prueba", "10", str(tmp_path / "out2.bin"), str(tmp_path / "other.nxr")], timeout=60)
+    assert r.returncode == 2                            # recorded with another .nex: it does not play

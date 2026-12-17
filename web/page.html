@@ -177,7 +177,7 @@ async function ver(fichero) {
   if (grabada) graba();
   arranca(); viendo = e; vista = 0;
   dice("Watching the recording: any key to take over");
-  empieza();
+  if (!anda) $("dice").textContent = "Click, tap or press Enter to watch";      // el sonido solo arranca con un clic o una tecla
 }
 function deja() { if (viendo) { viendo = null; dice("Your turn"); } }
 

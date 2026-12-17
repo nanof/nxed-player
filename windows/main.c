@@ -136,9 +136,10 @@ static void graba_para(void) {
     nombre = path + lstrlenW(dir) + 1;
     if (ok) { wsprintfW(aviso, L"Saved: Documents\\NXED\\%.40s", nombre); aviso_hasta = GetTickCount() + 4000; } else di(L"Could not save the recording");
 }
-static int ver(const wchar_t *path) {           /* una partida grabada: desde el principio del juego */
+static int ver(const wchar_t *path) {           /* una partida grabada: desde el principio del juego; guarda la que se este grabando */
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0); LARGE_INTEGER n; DWORD r = 0;
     uint8_t *d; uint32_t cab[4], i, k, at;
+    if (grabando) graba_para();                 /* la grabacion y la pista que se ve comparten memoria */
     if (f == INVALID_HANDLE_VALUE) { di(L"Cannot open the recording"); return 0; }
     GetFileSizeEx(f, &n);
     if (n.QuadPart < 32 || n.QuadPart > 64u << 20) { CloseHandle(f); di(L"This is not an NXED recording"); return 0; }
@@ -151,7 +152,7 @@ static int ver(const wchar_t *path) {           /* una partida grabada: desde el
     for (i = 0, at = 32, pista_n = 0; i < cab[3]; i++, at += 11)
         for (k = d[at] | d[at + 1] << 8; k-- && pista_n < cab[2]; pista_n++) memcpy(pista + 9 * pista_n, d + at + 2, 9);
     HeapFree(GetProcessHeap(), 0, d);
-    arranca(); grabando = 0; viendo = 1; pista_pos = 0;
+    arranca(); viendo = 1; pista_pos = 0;
     di(L"Watching the recording: any key to take over");
     return 1;
 }
@@ -306,9 +307,9 @@ static LRESULT CALLBACK proc(HWND v, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_F11 || (w == VK_RETURN && m == WM_SYSKEYDOWN)) { pantalla_completa(); return 0; }
         if (w == VK_ESCAPE) { if (completa) pantalla_completa(); return 0; }
         if (w == VK_F5) { guarda(); return 0; }
-        if (w == VK_F9) { if (grabando || viendo) { grabando = viendo = 0; } carga(); return 0; }       /* una grabacion va desde el principio */
+        if (w == VK_F9) { if (grabando) graba_para(); viendo = 0; carga(); return 0; }       /* una grabacion va desde el principio */
         if (w == VK_F8) { rellenar = !rellenar; return 0; }
-        if (w == VK_F12) { grabando = viendo = 0; arranca(); di(L"Restarted"); return 0; }
+        if (w == VK_F12) { if (grabando) graba_para(); viendo = 0; arranca(); di(L"Restarted"); return 0; }
         if (w == VK_F2) { if (grabando) graba_para(); else graba(); return 0; }
         if (viendo && w != VK_PAUSE) { viendo = 0; di(L"Your turn"); }
         if (w == VK_PAUSE) { en_pausa = !en_pausa; InvalidateRect(v, 0, 0); return 0; }
