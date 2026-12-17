@@ -224,8 +224,8 @@ def test_estado_de_la_next(demo):
 
 
 def test_zonas(tmp_path):
-    # $8000: LD HL,$9000: LD (HL),1: LD SP,$9002: PUSH HL: LD A,$22: LD ($9010),A: JR $
-    codigo = bytes([0x21, 0x00, 0x90, 0x36, 0x01, 0x31, 0x02, 0x90, 0xE5, 0x3E, 0x22, 0x32, 0x10, 0x90])
+    # $8000: LD HL,$9000: LD (HL),1: LD SP,$9002: PUSH HL: LD A,$22: LD ($9010),A: LD ($9010),A: JR $
+    codigo = bytes([0x21, 0x00, 0x90, 0x36, 0x01, 0x31, 0x02, 0x90, 0xE5, 0x3E, 0x22, 0x32, 0x10, 0x90, 0x32, 0x10, 0x90, 0x18, 0xFE])
     (tmp_path / "z.nex").write_bytes(nex_sintetico(codigo))
     clases = bytearray(224 * 8192)
     clases[4 * 8192:4 * 8192 + 0x20] = b"\1" * 0x20         # $8000-$801F: codigo del juego (pagina 4)
@@ -240,7 +240,7 @@ def test_zonas(tmp_path):
     n.zona_pon(4, 0x1000, 4, 0)
     p = n.hasta(5)
     assert p.motivo == "zona" and p.pc == 0x800B and p.dir == 0x9010 and p.valor == 0x22 and n.zona_info()["clase"] == "tabla"
-    assert n.hasta(5) is None
+    assert n.hasta(5) is None                                # la segunda deja el mismo byte: no pisa nada
     n.vigila_zonas(False)
 
 

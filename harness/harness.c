@@ -130,10 +130,11 @@ static int clase_de(uint16_t a) {
     uint8_t p = N.mmu[a >> 13];
     return p >= 224 ? Z_JUEGO : zona[p * 8192 + (a & 8191)];      /* la ROM cuenta como del juego */
 }
-static int mira_zona(uint16_t a) {
+static int mira_zona(uint16_t a, uint8_t v) {
     uint8_t p = N.mmu[a >> 13];
     int c, w, pila;
     if (p >= 224 || !(c = zona[p * 8192 + (a & 8191)])) return 0;
+    if (N.ram[(uint32_t)p << 13 | (a & 8191)] == v) return 0;    /* deja lo que habia: no pisa nada */
     w = clase_de(nx_pc0); pila = (uint16_t)(a - N.cpu.sp) <= 1;
     if (!(pila || c == Z_TABLA || (c == Z_JUEGO && w == Z_PORT) || (c == Z_PORT && w != Z_PORT))) return 0;
     zi.pag = p; zi.off = a & 8191; zi.clase = c; zi.quien = w; zi.pila = pila; zi.sp = N.cpu.sp; zi.pag_pc = N.mmu[nx_pc0 >> 13];
@@ -174,7 +175,7 @@ static void para(int motivo, int dir, int valor) {
 void nx_vigila(int m, uint16_t a, uint8_t v) {
     int i;
     if (m == 2 && bit(bp_wr, a)) para(2, a, v);
-    else if (m == 2 && zonas_on && !pendiente && mira_zona(a)) para(9, a, v);    /* la primera de la instruccion */
+    else if (m == 2 && zonas_on && !pendiente && mira_zona(a, v)) para(9, a, v);    /* la primera de la instruccion */
     else if (m == 3 && bit(bp_rd, a)) para(3, a, 0);            /* tambien al leer el codigo de una instruccion */
     else if (m >= 4) for (i = 0; i < n_pt; i++) if ((a & pt[i].mascara) == pt[i].p && pt[i].dir & (m == 4 ? 1 : 2)) { para(4, a, m == 4 ? -1 : v); break; }
 }
