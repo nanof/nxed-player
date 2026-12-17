@@ -52,11 +52,11 @@ def test_ajustes_y_alias_en_castellano(tmp_path):
                                      '[labels]\ntoggle = ""\nfire = "JUMP"\n[itch]\nurl = "https://example.itch.io/a/purchase"\n', encoding="utf-8")
     cfg = pack.lee_config(tmp_path / "a.nex")
     assert cfg["controls"] == [0x51, 0xFF, 0xFF, 0xFF, 0x70, 0xFF, 0xFF, 0x40]
-    assert (cfg["title"], cfg["toggle"], cfg["buttons"][0], cfg["itch"]["minutos"]) == ("A & B", "", "JUMP", 2)
+    assert (cfg["title"], cfg["toggle"], cfg["buttons"][0], cfg["itch"]["minutes"]) == ("A & B", "", "JUMP", 2)
     (tmp_path / "b.toml").write_text('[mando]\nizquierda = "O"\ninicio = "ENTER"\n[textos]\ncontroles = "x"\n[itch]\nurl = "https://e.io/x"\nminutos = 8\n',
                                      encoding="utf-8")
     cfg = pack.lee_config(tmp_path / "b.nex")
-    assert (cfg["controls"][0], cfg["controls"][5], cfg["help"], cfg["itch"]["minutos"]) == (0x51, 0x60, "x", 8)
+    assert (cfg["controls"][0], cfg["controls"][5], cfg["help"], cfg["itch"]["minutes"]) == (0x51, 0x60, "x", 8)
 
 
 @pytest.mark.parametrize("texto", ['[controls]\nleft = "F1"\n', '[controls]\nfly = "O"\n', '[itch]\nurl = "http://e.io"\n', '[game]\nid = "Mal Id"\n'])
@@ -78,11 +78,11 @@ def test_pie_del_exe():
 def test_pagina():
     cfg = pack.lee_config(Path("x.nex"))
     cfg["title"] = "<b>&</b>"
-    html = pack.pagina(cfg, nex(), b"\0" * 16384, {"url": "https://e.io", "minutos": 2, "texto": "</script>"})
+    html = pack.pagina(cfg, nex(), b"\0" * 16384, {"url": "https://e.io", "minutes": 2, "text": "</script>"})
     assert not re.search(r"@[A-Z]+@", html)
     assert "<title>&lt;b>&amp;&lt;/b></title>" in html
-    juego = json.loads(re.search(r"const JUEGO = (\{.*?\}), ITCH = ", html).group(1))
-    assert juego["mando"] == [0xFF] * 8 and juego["modo"] == "Symbol Shift"
+    game = json.loads(re.search(r"const GAME = (\{.*?\}), ITCH = ", html).group(1))
+    assert game["controls"] == [0xFF] * 8 and game["toggle"] == "Symbol Shift"
     assert "<\\/script>" in html
 
 

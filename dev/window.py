@@ -76,7 +76,7 @@ def main() -> None:
             v = VK.get(k) or ord(k)
             cosas += [(float(a), 0x100, v), (float(b) if b else float(a) + .15, 0x101, v)]
     delante = u.GetForegroundWindow()
-    p = subprocess.Popen([exe, "--fondo"])
+    p = subprocess.Popen([exe, "--background"])
     try:
         h, t0 = ventana_de(p.pid), time.time()
         for t, m, v in sorted(cosas + [(dura, "foto", "final")], key=lambda c: c[0]):

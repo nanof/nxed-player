@@ -19,7 +19,7 @@ How the parts fit, how to make a game work that does not yet, and the scripts us
 ## The packaged files
 
 **`.exe`**: `build/player.exe` with the icon written into its resources, then the 16K ROM, the `.nex` and a 256-byte footer
-(`struct Paquete` in `windows/main.c`, `pie()` in `pack.py`): `NXED-PACK-1`, the sizes, the CRC-32 of the `.nex`, the id, the title and
+(`struct Package` in `windows/main.c`, `pie()` in `pack.py`): `NXED-PACK-1`, the sizes, the CRC-32 of the `.nex`, the id, the title and
 eight key codes (row × 16 + bit, `$FF` = none) for left, right, up, down, fire, start, fire 2 and start 2. The engine reads its own file
 from the end.
 
@@ -40,8 +40,8 @@ the core is deterministic. All little-endian:
 | 32 | the runs, 11 bytes each: how many frames (u16, 1-65535) and the input of those frames (9 bytes) |
 
 The input of a frame is the 8 keyboard rows, bit set = pressed (bits 0-4; row *r* is the one read with bit 8+*r* of the port at 0, as in
-`harness.ROWS`), and the Kempston byte (1 right, 2 left, 4 down, 8 up, 16 fire). The players record what `entradas()` gave the core in each
-frame and, when watching, put the track's input in its place just before `nx_frame()`. `player.exe --prueba FRAMES out.bin game.nxr`
+`harness.ROWS`), and the Kempston byte (1 right, 2 left, 4 down, 8 up, 16 fire). The players record what `read_input()` (`readInput()` in the page) gave the core in each
+frame and, when watching, put the track's input in its place just before `nx_frame()`. `player.exe --test FRAMES out.bin game.nxr`
 plays a track without a window and leaves the last picture, to compare it with the harness:
 
 ```python

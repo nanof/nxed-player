@@ -3,107 +3,107 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>@TITULO@</title>
+<title>@TITLE@</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
 body { display: flex; flex-direction: column; }
-#marco { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; }
+#frame { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; }
 canvas { image-rendering: pixelated; display: block; }
-#inicio { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #000b; cursor: pointer; text-align: center; padding: 16px; border: 0; color: inherit; font: inherit; }
-#inicio b { font-size: 28px; color: #fff; }
-#inicio[hidden] { display: none; }
-#aviso { position: absolute; top: 10px; left: 0; right: 0; text-align: center; color: #fff; text-shadow: 0 0 4px #000, 0 0 4px #000; pointer-events: none; }
-#barra { display: flex; gap: 6px; justify-content: center; padding: 6px; flex-wrap: wrap; }
-#barra button, #tacto button { background: #222; color: #ddd; border: 1px solid #494949; border-radius: 4px; padding: 6px 12px; font: inherit; }
-#barra button:hover { background: #333; }
+#start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #000b; cursor: pointer; text-align: center; padding: 16px; border: 0; color: inherit; font: inherit; }
+#start b { font-size: 28px; color: #fff; }
+#start[hidden] { display: none; }
+#notice { position: absolute; top: 10px; left: 0; right: 0; text-align: center; color: #fff; text-shadow: 0 0 4px #000, 0 0 4px #000; pointer-events: none; }
+#bar { display: flex; gap: 6px; justify-content: center; padding: 6px; flex-wrap: wrap; }
+#bar button, #touch button { background: #222; color: #ddd; border: 1px solid #494949; border-radius: 4px; padding: 6px 12px; font: inherit; }
+#bar button:hover { background: #333; }
 button:focus-visible { outline: 2px solid #00dbff; }
-#tacto { display: none; justify-content: space-between; gap: 12px; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
-#tacto div { display: grid; gap: 8px; grid-template-columns: repeat(3, min(60px, 13vw)); grid-auto-rows: 52px; }
-#tacto button { padding: 0; font-size: 20px; }
-#tacto .ancho { grid-column: span 3; }
-@media (pointer: coarse) { #tacto { display: flex; } }
-#graba.rec { background: #600; border-color: #f33; color: #fff; }
-#oferta { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 4px 8px 0; padding: 8px 12px; border: 1px solid #ffc828; border-radius: 4px; background: #1a1400; color: #ffe9a8; text-align: center; }
-#oferta[hidden] { display: none; }
-#oferta a, #descarga { background: #ffc828; color: #000; border: 0; border-radius: 4px; padding: 6px 12px; font: inherit; font-weight: 600; text-decoration: none; }
-#oferta button { background: none; color: #ffe9a8; border: 0; font: inherit; font-size: 18px; padding: 0 4px; cursor: pointer; }
+#touch { display: none; justify-content: space-between; gap: 12px; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
+#touch div { display: grid; gap: 8px; grid-template-columns: repeat(3, min(60px, 13vw)); grid-auto-rows: 52px; }
+#touch button { padding: 0; font-size: 20px; }
+#touch .wide { grid-column: span 3; }
+@media (pointer: coarse) { #touch { display: flex; } }
+#record.rec { background: #600; border-color: #f33; color: #fff; }
+#offer { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 4px 8px 0; padding: 8px 12px; border: 1px solid #ffc828; border-radius: 4px; background: #1a1400; color: #ffe9a8; text-align: center; }
+#offer[hidden] { display: none; }
+#offer a, #download { background: #ffc828; color: #000; border: 0; border-radius: 4px; padding: 6px 12px; font: inherit; font-weight: 600; text-decoration: none; }
+#offer button { background: none; color: #ffe9a8; border: 0; font: inherit; font-size: 18px; padding: 0 4px; cursor: pointer; }
 </style>
 </head>
 <body>
-<div id="marco">
-  <canvas id="c" width="320" height="256"></canvas>
-  <div id="aviso" role="status"></div>
-  <button id="inicio"><b>@TITULO@</b><span id="dice">Loading…</span><span id="ayuda"></span></button>
+<div id="frame">
+  <canvas id="screen" width="320" height="256"></canvas>
+  <div id="notice" role="status"></div>
+  <button id="start"><b>@TITLE@</b><span id="status">Loading…</span><span id="help"></span></button>
 </div>
-<div id="oferta" role="status" hidden>
-  <span id="oferta-texto"></span>
-  <a id="oferta-ir" target="_blank" rel="noopener">Download</a><button id="oferta-cierra" aria-label="Close">✕</button>
+<div id="offer" role="status" hidden>
+  <span id="offer-text"></span>
+  <a id="offer-go" target="_blank" rel="noopener">Download</a><button id="offer-close" aria-label="Close">✕</button>
 </div>
-<div id="tacto">
+<div id="touch">
   <div>
     <button data-d="2" style="grid-column:2" aria-label="Up">▲</button>
     <button data-d="0" style="grid-column:1" aria-label="Left">◀</button><button data-d="1" style="grid-column:3" aria-label="Right">▶</button>
     <button data-d="3" style="grid-column:2" aria-label="Down">▼</button>
   </div>
-  <div><button class="ancho" data-d="5" style="grid-row:1">START</button><button class="ancho" data-d="6" id="dos" style="grid-row:2" hidden></button><button class="ancho" data-d="4" id="uno" style="grid-row:2 / span 2"></button></div>
+  <div><button class="wide" data-d="5" style="grid-row:1">START</button><button class="wide" data-d="6" id="fire2" style="grid-row:2" hidden></button><button class="wide" data-d="4" id="fire1" style="grid-row:2 / span 2"></button></div>
 </div>
-<div id="barra">
-  <button id="modo" title="Symbol Shift (Tab or Ctrl)"></button>
-  <button id="guarda">Save</button><button id="carga">Load</button><button id="reinicia">Restart</button>
-  <button id="graba" title="Record a game from the start, to watch it again or share it">Record</button><button id="ver" title="Watch a recorded game (.nxr); you can also drop it here">Watch</button>
-  <input type="file" id="fichero" accept=".nxr" hidden>
-  <a id="descarga" target="_blank" rel="noopener" hidden>Download</a>
-  <button id="sonido">Sound: on</button><button id="pantalla">Full screen</button>
+<div id="bar">
+  <button id="toggle" title="Symbol Shift (Tab or Ctrl)"></button>
+  <button id="save">Save</button><button id="load">Load</button><button id="restart">Restart</button>
+  <button id="record" title="Record a game from the start, to watch it again or share it">Record</button><button id="watch" title="Watch a recorded game (.nxr); you can also drop it here">Watch</button>
+  <input type="file" id="file" accept=".nxr" hidden>
+  <a id="download" target="_blank" rel="noopener" hidden>Download</a>
+  <button id="sound">Sound: on</button><button id="fullscreen">Full screen</button>
 </div>
 <script type="text/plain" id="d-wasm">@WASM@</script>
 <script type="text/plain" id="d-rom">@ROM@</script>
 <script type="text/plain" id="d-nex">@NEX@</script>
 <script>
 "use strict";
-const JUEGO = @JUEGO@, ITCH = @ITCH@, W = 320, H = 256, RITMO = 48000, $ = id => document.getElementById(id);
-const FILAS = ["ShiftLeft KeyZ KeyX KeyC KeyV", "KeyA KeyS KeyD KeyF KeyG", "KeyQ KeyW KeyE KeyR KeyT", "Digit1 Digit2 Digit3 Digit4 Digit5",
+const GAME = @GAME@, ITCH = @ITCH@, W = 320, H = 256, RATE = 48000, $ = id => document.getElementById(id);
+const ROWS = ["ShiftLeft KeyZ KeyX KeyC KeyV", "KeyA KeyS KeyD KeyF KeyG", "KeyQ KeyW KeyE KeyR KeyT", "Digit1 Digit2 Digit3 Digit4 Digit5",
   "Digit0 Digit9 Digit8 Digit7 Digit6", "KeyP KeyO KeyI KeyU KeyY", "Enter KeyL KeyK KeyJ KeyH", "Space ControlLeft KeyM KeyN KeyB"];
-const TECLAS = {};
-FILAS.forEach((f, r) => f.split(" ").forEach((k, b) => TECLAS[k] = [r << 4 | b]));
-Object.assign(TECLAS, {ShiftRight: [0], ControlRight: [0x71], Tab: [0x71], NumpadEnter: [0x60], Backspace: [0, 0x40]});
-const FLECHAS = {ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3}, KEMPSTON = [2, 1, 8, 4, 16, 0, 0];
+const KEYS = {};
+ROWS.forEach((f, r) => f.split(" ").forEach((k, b) => KEYS[k] = [r << 4 | b]));
+Object.assign(KEYS, {ShiftRight: [0], ControlRight: [0x71], Tab: [0x71], NumpadEnter: [0x60], Backspace: [0, 0x40]});
+const ARROWS = {ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3}, KEMPSTON = [2, 1, 8, 4, 16, 0, 0];
 
-let X, mem, dirNex, dirRom, largo, estado0, ctx, gan, listo = false, anda = false, proximo = 0, callado = false;
-const pulsadas = new Map(), latentes = new Set();      // latentes: pulsadas desde el ultimo fotograma, para no perder toques cortos
-const dir = [0, 0, 0, 0, 0, 0, 0], dirLat = [0, 0, 0, 0, 0, 0, 0], dosBotones = JUEGO.mando[6] !== 0xFF;
-let inicioDesde = -1, jugados = 0;              // fotogramas jugados: el aviso de descarga sale a los ITCH.minutos
-const lienzo = $("c"), g = lienzo.getContext("2d", {alpha: false}), imagen = g.createImageData(W, H);
+let X, mem, nexAt, romAt, nexLen, ctx, gain, ready = false, running = false, next = 0, muted = false;
+const held = new Map(), latched = new Set();      // latched: pressed since the last frame, so short taps are not lost
+const dir = [0, 0, 0, 0, 0, 0, 0], dirLatched = [0, 0, 0, 0, 0, 0, 0], twoButtons = GAME.controls[6] !== 0xFF;
+let startSeq = -1, played = 0;                     // frames played: the download offer shows after ITCH.minutes
+const canvas = $("screen"), g = canvas.getContext("2d", {alpha: false}), image = g.createImageData(W, H);
 
-async function abre(id) {
+async function unpack(id) {
   const t = atob($(id).textContent.trim()), b = Uint8Array.from(t, c => c.charCodeAt(0));
   $(id).remove();
   return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
 }
-function dice(t) { $("aviso").textContent = t; clearTimeout(dice.t); dice.t = setTimeout(() => $("aviso").textContent = "", 1500); }
+function say(t) { $("notice").textContent = t; clearTimeout(say.t); say.t = setTimeout(() => $("notice").textContent = "", 1500); }
 
-async function prepara() {
-  const [w, rom, nex] = await Promise.all(["d-wasm", "d-rom", "d-nex"].map(abre));
+async function prepare() {
+  const [w, rom, nex] = await Promise.all(["d-wasm", "d-rom", "d-nex"].map(unpack));
   X = (await WebAssembly.instantiate(w)).instance.exports; mem = X.memory;
-  dirRom = mem.buffer.byteLength; dirNex = dirRom + rom.length; largo = nex.length;
+  romAt = mem.buffer.byteLength; nexAt = romAt + rom.length; nexLen = nex.length;
   mem.grow(Math.ceil((rom.length + nex.length) / 65536));
-  new Uint8Array(mem.buffer, dirRom, rom.length).set(rom); new Uint8Array(mem.buffer, dirNex, nex.length).set(nex);
+  new Uint8Array(mem.buffer, romAt, rom.length).set(rom); new Uint8Array(mem.buffer, nexAt, nex.length).set(nex);
   romCrc = crc32(rom);
-  if (!arranca()) throw new Error("bad game file");
-  listo = true;
-  $("dice").textContent = "Click, tap or press Enter to play";
-  $("ayuda").textContent = JUEGO.controles;
+  if (!startGame()) throw new Error("bad game file");
+  ready = true;
+  $("status").textContent = "Click, tap or press Enter to play";
+  $("help").textContent = GAME.help;
 }
-function arranca() { X.nx_set_rom(dirRom); return X.nx_load(dirNex, largo) === 0; }
+function startGame() { X.nx_set_rom(romAt); return X.nx_load(nexAt, nexLen) === 0; }
 
-const entrada = new Uint8Array(9);                  // la de este fotograma: 8 filas (bit a 1 = pulsada) y el joystick Kempston
-function tecla(rb) { if (rb !== 0xFF) { entrada[rb >> 4 & 7] |= 1 << (rb & 15); X.nx_key(rb >> 4, rb & 15, 1); } }
-function entradas() {
-  X.nx_keys_clear(); entrada.fill(0);
-  for (const k of new Set([...pulsadas.keys(), ...latentes])) if (TECLAS[k]) TECLAS[k].forEach(tecla);
-  latentes.clear();
-  const d = dir.map((v, i) => v || dirLat[i]);
-  dirLat.fill(0);
-  for (const k in FLECHAS) if (pulsadas.has(k)) d[FLECHAS[k]] = 1;
+const input = new Uint8Array(9);                   // this frame's: 8 rows (bit set = pressed) and the Kempston joystick
+function press(rb) { if (rb !== 0xFF) { input[rb >> 4 & 7] |= 1 << (rb & 15); X.nx_key(rb >> 4, rb & 15, 1); } }
+function readInput() {
+  X.nx_keys_clear(); input.fill(0);
+  for (const k of new Set([...held.keys(), ...latched])) if (KEYS[k]) KEYS[k].forEach(press);
+  latched.clear();
+  const d = dir.map((v, i) => v || dirLatched[i]);
+  dirLatched.fill(0);
+  for (const k in ARROWS) if (held.has(k)) d[ARROWS[k]] = 1;
   const m = navigator.getGamepads && [...navigator.getGamepads()].find(p => p);
   if (m) {
     const b = i => m.buttons[i] && m.buttons[i].pressed;
@@ -112,44 +112,44 @@ function entradas() {
     if (b(12) || m.axes[1] < -.5) d[2] = 1;
     if (b(13) || m.axes[1] > .5) d[3] = 1;
     if (b(0)) d[4] = 1;
-    if (b(1) || b(2)) d[dosBotones ? 6 : 4] = 1;
+    if (b(1) || b(2)) d[twoButtons ? 6 : 4] = 1;
     if (b(9)) d[5] = 1;
-    if (b(3)) tecla(0x71);
+    if (b(3)) press(0x71);
   }
   let joy = 0;
-  const start = d[5] && JUEGO.mando[7] !== 0xFF;          // dos teclas de inicio: la segunda, doce fotogramas despues
+  const start = d[5] && GAME.controls[7] !== 0xFF;     // two start keys: the second one twelve frames later
   if (start) d[5] = 0;
-  if (start && inicioDesde < 0) inicioDesde = 0;
-  if (inicioDesde >= 0) {
-    if (inicioDesde < 6) tecla(JUEGO.mando[5]);
-    if (inicioDesde >= 12) tecla(JUEGO.mando[7]);
-    if (inicioDesde < 17) inicioDesde++; else if (!start) inicioDesde = -1;
+  if (start && startSeq < 0) startSeq = 0;
+  if (startSeq >= 0) {
+    if (startSeq < 6) press(GAME.controls[5]);
+    if (startSeq >= 12) press(GAME.controls[7]);
+    if (startSeq < 17) startSeq++; else if (!start) startSeq = -1;
   }
-  d.forEach((v, i) => { if (v) { tecla(JUEGO.mando[i]); joy |= KEMPSTON[i]; } });
-  entrada[8] = joy;
+  d.forEach((v, i) => { if (v) { press(GAME.controls[i]); joy |= KEMPSTON[i]; } });
+  input[8] = joy;
   X.nx_joy(joy);
 }
 
-// Partidas grabadas (.nxr): la entrada de cada fotograma desde que arranca el juego, que repite la misma partida
-let grabada = null, viendo = null, vista = 0, romCrc = 0;
+// Recorded games (.nxr): the input of every frame since the game started, which plays the same game again
+let recorded = null, watching = null, watchPos = 0, romCrc = 0;
 function crc32(b) {
   let c = -1;
   for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (0xEDB88320 & -(c & 1)); }
   return ~c >>> 0;
 }
-function pista() {                                    // despues de entradas(), antes de nx_frame()
-  if (viendo) {
-    if (vista >= viendo.length / 9) { viendo = null; return dice("End of the recording"); }
-    const e = viendo.subarray(9 * vista, 9 * ++vista);
+function trackFrame() {                            // after readInput(), before nx_frame()
+  if (watching) {
+    if (watchPos >= watching.length / 9) { watching = null; return say("End of the recording"); }
+    const e = watching.subarray(9 * watchPos, 9 * ++watchPos);
     X.nx_keys_clear();
     for (let r = 0; r < 8; r++) for (let b = 0; b < 5; b++) if (e[r] >> b & 1) X.nx_key(r, b, 1);
     X.nx_joy(e[8]);
-  } else if (grabada) grabada.push(entrada.slice());
+  } else if (recorded) recorded.push(input.slice());
 }
-function graba() {
-  if (!listo) return;
-  if (!grabada) { arranca(); viendo = null; grabada = []; $("graba").classList.add("rec"); $("graba").textContent = "Stop"; return dice("Recording from the start"); }
-  const f = grabada; grabada = null; $("graba").classList.remove("rec"); $("graba").textContent = "Record";
+function record() {
+  if (!ready) return;
+  if (!recorded) { startGame(); watching = null; recorded = []; $("record").classList.add("rec"); $("record").textContent = "Stop"; return say("Recording from the start"); }
+  const f = recorded; recorded = null; $("record").classList.remove("rec"); $("record").textContent = "Record";
   if (!f.length) return;
   const runs = [];
   for (let i = 0, k; i < f.length; i += k) {
@@ -158,137 +158,137 @@ function graba() {
   }
   const b = new Uint8Array(32 + 11 * runs.length), v = new DataView(b.buffer);
   b.set(new TextEncoder().encode("NXED-TRACK-1"));
-  [JUEGO.crc, romCrc, f.length, runs.length].forEach((x, i) => v.setUint32(16 + 4 * i, x, true));
+  [GAME.crc, romCrc, f.length, runs.length].forEach((x, i) => v.setUint32(16 + 4 * i, x, true));
   runs.forEach(([k, e], i) => { v.setUint16(32 + 11 * i, k, true); b.set(e, 34 + 11 * i); });
   const a = document.createElement("a"), t = new Date(), d = n => String(n).padStart(2, "0");
   a.href = URL.createObjectURL(new Blob([b], {type: "application/octet-stream"}));
-  a.download = `${JUEGO.id}-${t.getFullYear()}${d(t.getMonth() + 1)}${d(t.getDate())}-${d(t.getHours())}${d(t.getMinutes())}${d(t.getSeconds())}.nxr`;
+  a.download = `${GAME.id}-${t.getFullYear()}${d(t.getMonth() + 1)}${d(t.getDate())}-${d(t.getHours())}${d(t.getMinutes())}${d(t.getSeconds())}.nxr`;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  dice("Recording saved");
+  say("Recording saved");
 }
-async function ver(fichero) {
-  if (!listo) return;
-  const b = new Uint8Array(await fichero.arrayBuffer()), v = new DataView(b.buffer);
-  if (b.length < 32 || new TextDecoder().decode(b.subarray(0, 12)) !== "NXED-TRACK-1" || 32 + 11 * v.getUint32(28, true) > b.length) return dice("This is not an NXED recording");
-  if (v.getUint32(16, true) !== JUEGO.crc || v.getUint32(20, true) !== romCrc) return dice("Recorded with another version");
+async function watch(file) {
+  if (!ready) return;
+  const b = new Uint8Array(await file.arrayBuffer()), v = new DataView(b.buffer);
+  if (b.length < 32 || new TextDecoder().decode(b.subarray(0, 12)) !== "NXED-TRACK-1" || 32 + 11 * v.getUint32(28, true) > b.length) return say("This is not an NXED recording");
+  if (v.getUint32(16, true) !== GAME.crc || v.getUint32(20, true) !== romCrc) return say("Recorded with another version");
   const n = v.getUint32(24, true), e = new Uint8Array(9 * n);
   for (let i = 0, f = 0, at = 32; i < v.getUint32(28, true); i++, at += 11)
     for (let k = v.getUint16(at, true); k-- && f < n; f++) e.set(b.subarray(at + 2, at + 11), 9 * f);
-  if (grabada) graba();
-  arranca(); viendo = e; vista = 0;
-  dice("Watching the recording: any key to take over");
-  if (!anda) $("dice").textContent = "Click, tap or press Enter to watch";      // el sonido solo arranca con un clic o una tecla
+  if (recorded) record();
+  startGame(); watching = e; watchPos = 0;
+  say("Watching the recording: any key to take over");
+  if (!running) $("status").textContent = "Click, tap or press Enter to watch";      // sound can only start from a click or a key
 }
-function deja() { if (viendo) { viendo = null; dice("Your turn"); } }
+function takeOver() { if (watching) { watching = null; say("Your turn"); } }
 
-// El sonido en cola marca el ritmo: cada fotograma es un trozo de audio programado justo detras del anterior
-function fotograma() {
-  entradas(); pista(); X.nx_frame();
-  if (ITCH && ++jugados === Math.round(ITCH.minutos * 3000)) ofrece();
-  const n = X.nx_audio_count(), s = new Int16Array(mem.buffer, X.nx_audio(), n * 2), b = ctx.createBuffer(2, n, RITMO);
+// The queued sound sets the pace: each frame is a chunk of audio scheduled right after the previous one
+function frame() {
+  readInput(); trackFrame(); X.nx_frame();
+  if (ITCH && ++played === Math.round(ITCH.minutes * 3000)) offer();
+  const n = X.nx_audio_count(), s = new Int16Array(mem.buffer, X.nx_audio(), n * 2), b = ctx.createBuffer(2, n, RATE);
   const l = b.getChannelData(0), r = b.getChannelData(1);
   for (let i = 0; i < n; i++) { l[i] = s[i * 2] / 32768; r[i] = s[i * 2 + 1] / 32768; }
   const f = ctx.createBufferSource();
-  f.buffer = b; f.connect(gan); f.start(proximo); proximo += n / RITMO;
+  f.buffer = b; f.connect(gain); f.start(next); next += n / RATE;
 }
-function bucle() {
-  if (!anda) return;
-  requestAnimationFrame(bucle);
+function loop() {
+  if (!running) return;
+  requestAnimationFrame(loop);
   if (ctx.state !== "running") return;
   const t = ctx.currentTime;
-  if (proximo < t) proximo = t + .02;                 // se ha quedado sin sonido (pestana parada): sigue desde ahora
-  let hechos = 0;
-  while (proximo - t < .06 && hechos < 5) { fotograma(); hechos++; }
-  if (hechos) { imagen.data.set(new Uint8Array(mem.buffer, X.nx_pixels(), W * H * 4)); g.putImageData(imagen, 0, 0); }
+  if (next < t) next = t + .02;                     // it ran out of sound (tab stopped): go on from now
+  let done = 0;
+  while (next - t < .06 && done < 5) { frame(); done++; }
+  if (done) { image.data.set(new Uint8Array(mem.buffer, X.nx_pixels(), W * H * 4)); g.putImageData(image, 0, 0); }
 }
-async function empieza() {
-  if (!listo || anda) return;
+async function begin() {
+  if (!ready || running) return;
   if (!ctx) {
-    ctx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: RITMO, latencyHint: "interactive"});
-    gan = ctx.createGain(); gan.connect(ctx.destination); gan.gain.value = callado ? 0 : 1;
+    ctx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: RATE, latencyHint: "interactive"});
+    gain = ctx.createGain(); gain.connect(ctx.destination); gain.gain.value = muted ? 0 : 1;
   }
-  anda = true; $("inicio").hidden = true; proximo = 0;
-  bucle();
+  running = true; $("start").hidden = true; next = 0;
+  loop();
   await ctx.resume();
 }
-function para() {
-  if (!anda) return;
-  anda = false; pulsadas.clear(); dir.fill(0); ctx.suspend();
-  $("dice").textContent = "Paused. Click, tap or press Enter to go on"; $("inicio").hidden = false;
+function pause() {
+  if (!running) return;
+  running = false; held.clear(); dir.fill(0); ctx.suspend();
+  $("status").textContent = "Paused. Click, tap or press Enter to go on"; $("start").hidden = false;
 }
 
-// Partida guardada en el navegador
-function bd() {
-  return new Promise((si, no) => {
+// Saved game, in the browser. The database, store and field names come from earlier versions: kept so old saves still load
+function db() {
+  return new Promise((ok, fail) => {
     const p = indexedDB.open("nxed", 1);
     p.onupgradeneeded = () => p.result.createObjectStore("partidas");
-    p.onsuccess = () => si(p.result); p.onerror = () => no(p.error);
+    p.onsuccess = () => ok(p.result); p.onerror = () => fail(p.error);
   });
 }
-async function almacen(modo, f) {
-  const b = await bd();
-  return new Promise((si, no) => { const p = f(b.transaction("partidas", modo).objectStore("partidas")); p.onsuccess = () => si(p.result); p.onerror = () => no(p.error); });
+async function store(mode, f) {
+  const b = await db();
+  return new Promise((ok, fail) => { const p = f(b.transaction("partidas", mode).objectStore("partidas")); p.onsuccess = () => ok(p.result); p.onerror = () => fail(p.error); });
 }
-async function guarda() {
+async function saveGame() {
   const datos = new Uint8Array(mem.buffer, X.nx_state(), X.nx_state_size()).slice();
-  try { await almacen("readwrite", s => s.put({crc: JUEGO.crc, datos}, JUEGO.id)); dice("Game saved"); } catch (e) { dice("Could not save"); }
+  try { await store("readwrite", s => s.put({crc: GAME.crc, datos}, GAME.id)); say("Game saved"); } catch (e) { say("Could not save"); }
 }
-async function carga() {
+async function loadGame() {
   let p;
-  try { p = await almacen("readonly", s => s.get(JUEGO.id)); } catch (e) { /* sin almacen: como si no hubiera partida */ }
-  if (!p) return dice("No saved game");
-  if (p.crc !== JUEGO.crc || p.datos.length !== X.nx_state_size()) return dice("Saved with another version");
-  new Uint8Array(mem.buffer, X.nx_state(), p.datos.length).set(p.datos); dice("Game loaded");
+  try { p = await store("readonly", s => s.get(GAME.id)); } catch (e) { /* no storage: as if there were no saved game */ }
+  if (!p) return say("No saved game");
+  if (p.crc !== GAME.crc || p.datos.length !== X.nx_state_size()) return say("Saved with another version");
+  new Uint8Array(mem.buffer, X.nx_state(), p.datos.length).set(p.datos); say("Game loaded");
 }
 
-// Version para itch.io: boton de descarga y, tras unos minutos de juego, un aviso que no para la partida ni tapa la pantalla
-function ofrece() { $("oferta").hidden = false; encaja(); }
+// itch.io version: a download button and, after a few minutes of play, an offer that neither stops the game nor covers the screen
+function offer() { $("offer").hidden = false; fit(); }
 if (ITCH) {
-  $("oferta-texto").textContent = ITCH.texto;
-  $("oferta-ir").href = $("descarga").href = ITCH.url; $("descarga").hidden = false;
-  $("oferta-cierra").onclick = () => { $("oferta").hidden = true; encaja(); };
-  for (const b of [$("oferta-ir"), $("descarga"), $("oferta-cierra")]) b.addEventListener("click", () => b.blur());
+  $("offer-text").textContent = ITCH.text;
+  $("offer-go").href = $("download").href = ITCH.url; $("download").hidden = false;
+  $("offer-close").onclick = () => { $("offer").hidden = true; fit(); };
+  for (const b of [$("offer-go"), $("download"), $("offer-close")]) b.addEventListener("click", () => b.blur());
 }
 
-function encaja() {
-  const r = $("marco").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / W, r.height * q / H);
-  const z = (e >= 2 ? Math.floor(e) : e) / q;          // a escala entera de pixeles de pantalla si cabe
-  lienzo.style.width = W * z + "px"; lienzo.style.height = H * z + "px";
+function fit() {
+  const r = $("frame").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / W, r.height * q / H);
+  const z = (e >= 2 ? Math.floor(e) : e) / q;          // at a whole number of screen pixels if it fits
+  canvas.style.width = W * z + "px"; canvas.style.height = H * z + "px";
 }
-addEventListener("resize", encaja); encaja();
+addEventListener("resize", fit); fit();
 
 addEventListener("keydown", e => {
   if (e.metaKey || e.altKey || /^F\d/.test(e.code)) return;
-  if (!anda) { if (e.code === "Enter" || e.code === "Space") { e.preventDefault(); empieza(); } return; }
-  if (TECLAS[e.code] || e.code in FLECHAS) { e.preventDefault(); deja(); if (!e.repeat) { pulsadas.set(e.code, 1); latentes.add(e.code); if (e.code in FLECHAS) dirLat[FLECHAS[e.code]] = 1; } }
+  if (!running) { if (e.code === "Enter" || e.code === "Space") { e.preventDefault(); begin(); } return; }
+  if (KEYS[e.code] || e.code in ARROWS) { e.preventDefault(); takeOver(); if (!e.repeat) { held.set(e.code, 1); latched.add(e.code); if (e.code in ARROWS) dirLatched[ARROWS[e.code]] = 1; } }
 });
-addEventListener("keyup", e => pulsadas.delete(e.code));
-addEventListener("blur", para);
-document.addEventListener("visibilitychange", () => { if (document.hidden) para(); });
-$("inicio").onclick = empieza;
-for (const b of document.querySelectorAll("#barra button")) b.addEventListener("click", () => b.blur());     // que SPACE siga siendo del juego
-for (const b of document.querySelectorAll("#tacto button")) {
+addEventListener("keyup", e => held.delete(e.code));
+addEventListener("blur", pause);
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+$("start").onclick = begin;
+for (const b of document.querySelectorAll("#bar button")) b.addEventListener("click", () => b.blur());     // so SPACE stays the game's
+for (const b of document.querySelectorAll("#touch button")) {
   const i = +b.dataset.d;
-  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); deja(); dir[i] = dirLat[i] = 1; };
+  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); takeOver(); dir[i] = dirLatched[i] = 1; };
   b.onpointerup = b.onpointercancel = () => dir[i] = 0;
 }
-$("uno").textContent = JUEGO.botones[0];
-if (JUEGO.mando[5] === 0xFF) { document.querySelector('#tacto [data-d="5"]').hidden = true; $("uno").style.gridRow = "1 / span 3"; }
-if (dosBotones) { $("dos").hidden = false; $("dos").textContent = JUEGO.botones[1]; $("uno").style.gridRow = "3"; }
-$("modo").textContent = JUEGO.modo; $("modo").hidden = !JUEGO.modo;
-$("modo").onclick = () => { if (anda) { pulsadas.set("Tab", 1); setTimeout(() => pulsadas.delete("Tab"), 120); } };
-$("guarda").onclick = () => listo && guarda();
-$("carga").onclick = () => { if (listo) { grabada && graba(); viendo = null; carga(); } };      // una grabacion va desde el principio
-$("reinicia").onclick = () => { if (listo) { grabada && graba(); viendo = null; arranca(); } };
-$("graba").onclick = graba;
-$("ver").onclick = () => listo && $("fichero").click();
-$("fichero").onchange = () => { const f = $("fichero").files[0]; $("fichero").value = ""; if (f) ver(f); };
+$("fire1").textContent = GAME.buttons[0];
+if (GAME.controls[5] === 0xFF) { document.querySelector('#touch [data-d="5"]').hidden = true; $("fire1").style.gridRow = "1 / span 3"; }
+if (twoButtons) { $("fire2").hidden = false; $("fire2").textContent = GAME.buttons[1]; $("fire1").style.gridRow = "3"; }
+$("toggle").textContent = GAME.toggle; $("toggle").hidden = !GAME.toggle;
+$("toggle").onclick = () => { if (running) { held.set("Tab", 1); setTimeout(() => held.delete("Tab"), 120); } };
+$("save").onclick = () => ready && saveGame();
+$("load").onclick = () => { if (ready) { recorded && record(); watching = null; loadGame(); } };      // a recording goes from the start
+$("restart").onclick = () => { if (ready) { recorded && record(); watching = null; startGame(); } };
+$("record").onclick = record;
+$("watch").onclick = () => ready && $("file").click();
+$("file").onchange = () => { const f = $("file").files[0]; $("file").value = ""; if (f) watch(f); };
 addEventListener("dragover", e => e.preventDefault());
-addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) ver(f); });
-$("sonido").onclick = () => { callado = !callado; $("sonido").textContent = "Sound: " + (callado ? "off" : "on"); if (gan) gan.gain.value = callado ? 0 : 1; };
-$("pantalla").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-if (!document.documentElement.requestFullscreen) $("pantalla").hidden = true;      // iPhone
-prepara().catch(e => { $("dice").textContent = "This browser cannot run the game (" + e.message + ")"; });
+addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) watch(f); });
+$("sound").onclick = () => { muted = !muted; $("sound").textContent = "Sound: " + (muted ? "off" : "on"); if (gain) gain.gain.value = muted ? 0 : 1; };
+$("fullscreen").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+if (!document.documentElement.requestFullscreen) $("fullscreen").hidden = true;      // iPhone
+prepare().catch(e => { $("status").textContent = "This browser cannot run the game (" + e.message + ")"; });
 </script>
 </body>
 </html>

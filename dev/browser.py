@@ -33,17 +33,17 @@ async function sesion(f) {
     await cdp('Emulation.setDeviceMetricsOverride', {width: 390, height: 800, deviceScaleFactor: 2, mobile: true});
     await cdp('Emulation.setTouchEmulationEnabled', {enabled: true});
     await cdp('Page.navigate', {url}); await D(1500);
-    await toca('#inicio', 60); await D(1500);
+    await toca('#start', 60); await D(1500);
     await f({js, toca, foto});
   } finally { await cdp('Browser.close').catch(() => 0); if (p.exitCode === null) await Promise.race([new Promise(r => p.once('exit', r)), D(4000)]); if (p.exitCode === null) p.kill(); }
 }
 (async () => {
   await sesion(async ({js, toca, foto}) => {
-    console.log(await js('location.protocol'), await js('anda + " " + ctx.state'));
+    console.log(await js('location.protocol'), await js('running + " " + ctx.state'));
     await toca('[data-d="5"]', 250); await D(2000); await toca('[data-d="5"]', 250); await D(2500);
-    await foto('antes'); await toca('[data-d="1"]', 1200); await toca('#guarda', 60); await foto('guardada'); console.log(await js('$("aviso").textContent'));
+    await foto('antes'); await toca('[data-d="1"]', 1200); await toca('#save', 60); await foto('guardada'); console.log(await js('$("notice").textContent'));
   });
-  await sesion(async ({js, toca, foto}) => { await toca('#carga', 60); await foto('cargada'); console.log(await js('$("aviso").textContent')); });
+  await sesion(async ({js, toca, foto}) => { await toca('#load', 60); await foto('cargada'); console.log(await js('$("notice").textContent')); });
 })();
 """
 EXES = [Path(os.environ.get(v, "")) / r for r in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe")

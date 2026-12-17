@@ -69,8 +69,8 @@ def lee_config(nex: Path, ruta: Path | None = None) -> dict:
     if itch:
         if not str(itch.get("url", "")).startswith("https://") or not int(itch.get("minutes", 2)) > 0:
             raise Malo(f"{ruta.name}: [itch] needs url = \"https://...\" and minutes > 0")
-        itch = {"url": itch["url"], "minutos": int(itch.get("minutes", 2)),
-                "texto": itch.get("message", "Enjoying it? Download it and support the author if you like.")}
+        itch = {"url": itch["url"], "minutes": int(itch.get("minutes", 2)),
+                "text": itch.get("message", "Enjoying it? Download it and support the author if you like.")}
     icono = (ruta.parent / juego["icon"]) if juego.get("icon") else AQUI / "windows" / "nxed.ico"
     if not icono.is_file() or icono.read_bytes()[:4] != b"\0\0\1\0":
         raise Malo(f"{ruta.name}: icon = {str(icono)!r} is not an .ico file")
@@ -120,7 +120,7 @@ def recursos(exe: Path, ico: Path) -> None:
 
 
 def pie(id_: str, titulo: str, nex: bytes, rom: bytes, mando: list[int]) -> bytes:
-    """Los 256 bytes del final del .exe (windows/main.c, struct Paquete)."""
+    """The 256 bytes at the end of the .exe (windows/main.c, struct Package)."""
     corta = lambda t, n: t.encode("utf-8")[:n - 1].decode("utf-8", "ignore").encode("utf-8").ljust(n, b"\0")     # sin partir una letra
     p = b"NXED-PACK-1".ljust(16, b"\0") + struct.pack("<III", len(nex), len(rom), zlib.crc32(nex)) + corta(id_, 32) + corta(titulo, 64)
     return (p + bytes(mando + [0xFF] * (8 - len(mando)))).ljust(256, b"\0")
@@ -142,11 +142,11 @@ def exe(cfg: dict, nex: bytes, rom: bytes, out: Path) -> Path | None:
 def pagina(cfg: dict, nex: bytes, rom: bytes, itch: dict | None) -> str:
     b64 = lambda d: base64.b64encode(zlib.compress(d, 9)).decode()
     js = lambda v: json.dumps(v, ensure_ascii=False).replace("</", "<\\/")
-    juego = {"id": cfg["id"], "titulo": cfg["title"], "mando": cfg["controls"], "controles": cfg["help"], "botones": cfg["buttons"],
-             "modo": cfg["toggle"], "crc": zlib.crc32(nex)}
+    game = {"id": cfg["id"], "title": cfg["title"], "controls": cfg["controls"], "help": cfg["help"], "buttons": cfg["buttons"],
+            "toggle": cfg["toggle"], "crc": zlib.crc32(nex)}
     html = (AQUI / "web" / "page.html").read_text(encoding="utf-8")
     escapa = cfg["title"].replace("&", "&amp;").replace("<", "&lt;")
-    for k, v in (("@TITULO@", escapa), ("@JUEGO@", js(juego)), ("@ITCH@", js(itch) if itch else "null"),
+    for k, v in (("@TITLE@", escapa), ("@GAME@", js(game)), ("@ITCH@", js(itch) if itch else "null"),
                  ("@WASM@", b64((BUILD / "core.wasm").read_bytes())), ("@ROM@", b64(rom)), ("@NEX@", b64(nex))):
         html = html.replace(k, v)
     return html

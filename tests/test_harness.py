@@ -286,7 +286,7 @@ def test_a_track_replays_the_same_game(tmp_path, demo):
 
 @pytest.mark.skipif(not (ROOT / "build" / "player.exe").is_file(), reason="needs build/player.exe")
 def test_the_exe_replays_a_track_as_the_harness(tmp_path, demo):
-    """player.exe --prueba with a track: the C reader of the format and the input of the player, against the harness."""
+    """player.exe --test with a track: the C reader of the format and the input of the player, against the harness."""
     nex, _ = demo
     d = tmp_path / "pack"
     d.mkdir()
@@ -301,10 +301,10 @@ def test_the_exe_replays_a_track_as_the_harness(tmp_path, demo):
     track.save(tmp_path / "t.nxr")
     a = fresh(nex)
     a.play_track(track)
-    subprocess.run([str(d / "demo.exe"), "--prueba", str(len(track.frames)), str(tmp_path / "out.bin"), str(tmp_path / "t.nxr")], check=True, timeout=60)
+    subprocess.run([str(d / "demo.exe"), "--test", str(len(track.frames)), str(tmp_path / "out.bin"), str(tmp_path / "t.nxr")], check=True, timeout=60)
     assert (tmp_path / "out.bin").read_bytes()[:320 * 256 * 4] == a.pixels()
     other = Track.new(nex.read_bytes() + b"x", rom.rom())
     other.frames = track.frames
     other.save(tmp_path / "other.nxr")
-    r = subprocess.run([str(d / "demo.exe"), "--prueba", "10", str(tmp_path / "out2.bin"), str(tmp_path / "other.nxr")], timeout=60)
+    r = subprocess.run([str(d / "demo.exe"), "--test", "10", str(tmp_path / "out2.bin"), str(tmp_path / "other.nxr")], timeout=60)
     assert r.returncode == 2                            # recorded with another .nex: it does not play
