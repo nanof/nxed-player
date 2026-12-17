@@ -80,10 +80,14 @@ Build the harness first (`python build.py harness`).
 | `peek`, `phys`, `poke`, `poke_phys`, `registros(**cambios)`, `paginas()` | read and write memory (CPU view or 8K page) and registers; `poke` does not fire the watches |
 | `guarda()`, `carga_estado(bytes)` | the whole state, also in the middle of a frame (image and sound of that frame included) |
 | `huella()` | CRC-32 of the image, to compare pictures without writing PNG |
+| `bp_si(addr, que, op, valor, mem, veces, pagina)` | a PC breakpoint that stops only when a register (`a`...`l`, `bc`...`iy`) or the byte or word at `mem` compares true (`= != < > <= >=`, or `&` for bits in common), and only on the `veces`-th time; checked in C |
+| `historia(on)`, `historial(n)` | a ring of the last 65536 instructions: `(pc, page, interrupt, frame)`, oldest first; an interrupt entry carries the interrupted PC. Loading a state clears it |
+| `ram()`, `paletas()`, `sprites()`, `patrones()`, `copper()`, `recortes()`, `varios()` | one copy of the 224 RAM pages, the 8 palettes (9-bit colour, bit 15 the Layer 2 priority), sprite attributes and patterns, the copper program, the clip windows, and the copper state, ports and frame timing |
+| `capas(mascara)` | draw only some layers from the next frame on (1 ULA, 2 Layer 2, 4 sprites, 8 tilemap): to look at each one on its own |
 
-The cost: with nothing armed the core checks one flag after each instruction (`nx_ganchos`), which does not show in the speed. The C side
+The cost: with nothing armed the core checks one flag after each instruction (`nx_ganchos`), which does not show in the speed. The history adds a call per instruction while it is on (about 30 % slower). The C side
 is in `harness/harness.c` (`t_corre`, `t_pc`, `t_escribe`, `t_lee_bp`, `t_puerto`, `t_motivo`, `t_guarda`, `t_carga`, `t_huella`...); in the core
-the hooks are a handful of `#ifdef NX_TRACE` lines in `next.c`, `video.c` and `audio.c`, and `nx_frame` keeps what it carries from one
+the hooks are a handful of `#ifdef NX_TRACE` lines in `next.c`, `z80.c` (`nx_on_int`), `video.c` (`nx_capas`) and `audio.c`, and `nx_frame` keeps what it carries from one
 stretch to the next in `nx_bucle` so it can stop and go on. `tests/test_harness.py` shows each one on the demo.
 
 ## Releasing
