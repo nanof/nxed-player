@@ -73,6 +73,7 @@ extern uint8_t nx_rom_exec[16384], nx_rom_read[16384];
 extern void (*nx_on_instr)(void);
 extern void (*nx_on_int)(uint16_t pc);              /* al entrar en una interrupcion, con el PC interrumpido */
 extern void (*nx_on_pal)(int pal, int idx);         /* al escribir una entrada de paleta (pal 0-7) */
+extern int nx_wr_l2;                                /* la escritura vigilada va a la Layer 2 por la ventana del puerto $123B */
 extern uint8_t nx_capas;                            /* capas que se dibujan: 1 ULA, 2 Layer 2, 4 sprites, 8 tilemap (15, todas) */
 void nx_warn(const char *what, int r, int v);       /* r = registro, puerto u orden; v = valor */
 /* Ganchos para depurar (harness.c): con nx_ganchos a 0 el nucleo no mira nada mas. */

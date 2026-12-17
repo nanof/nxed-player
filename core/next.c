@@ -8,6 +8,7 @@ uint8_t nx_rom_exec[16384], nx_rom_read[16384];
 void (*nx_on_instr)(void);
 void (*nx_on_int)(uint16_t pc);
 void (*nx_on_pal)(int pal, int idx);
+int nx_wr_l2;
 uint8_t nx_capas = 15;
 uint8_t nx_ganchos, nx_modo = 3, nx_dibuja = 1, nx_suena = 1;
 uint16_t nx_pc0;
@@ -46,7 +47,7 @@ uint8_t nx_rd(uint16_t a) {
 void nx_wr(uint16_t a, uint8_t v) {
     int pg = N.mmu[a >> 13];
 #ifdef NX_TRACE
-    if (nx_ganchos & NX_G_ESCRIBE) nx_vigila(2, a, v);
+    if (nx_ganchos & NX_G_ESCRIBE) { nx_wr_l2 = (N.l2port & 1) && l2_window(a) >= 0; nx_vigila(2, a, v); }
 #endif
     if (N.l2port & 1) { int32_t o = l2_window(a); if (o >= 0) { N.ram[o] = v; return; } }
     if (pg < NX_PAGES) N.ram[(uint32_t)pg << 13 | (a & 8191)] = v;

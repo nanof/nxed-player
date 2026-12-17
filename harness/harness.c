@@ -133,7 +133,7 @@ static int clase_de(uint16_t a) {
 static int mira_zona(uint16_t a, uint8_t v) {
     uint8_t p = N.mmu[a >> 13];
     int c, w, pila;
-    if (p >= 224 || !(c = zona[p * 8192 + (a & 8191)])) return 0;
+    if (nx_wr_l2 || p >= 224 || !(c = zona[p * 8192 + (a & 8191)])) return 0;
     if (N.ram[(uint32_t)p << 13 | (a & 8191)] == v) return 0;    /* deja lo que habia: no pisa nada */
     w = clase_de(nx_pc0); pila = (uint16_t)(a - N.cpu.sp) <= 1;
     if (!(pila || c == Z_TABLA || (c == Z_JUEGO && w == Z_PORT) || (c == Z_PORT && w != Z_PORT))) return 0;
