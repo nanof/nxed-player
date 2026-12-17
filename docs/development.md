@@ -28,6 +28,30 @@ blocks, and the settings as JSON. The page keeps about 60 ms of sound queued and
 
 **Saved games** are a copy of the whole state of the core (`nx_state()`), with the CRC of the `.nex`, so they only load into the same game.
 
+## Tracks
+
+A track (`.nxr`, `harness.Track`) is a recorded game: the input of every frame from `nx_load`, which plays the same game again because
+the core is deterministic. All little-endian:
+
+| Offset | What |
+|---|---|
+| 0 | `NXED-TRACK-1`, padded with zeros to 16 bytes |
+| 16 | CRC-32 of the `.nex` and of the 16K ROM, number of frames, number of runs (4 × u32) |
+| 32 | the runs, 11 bytes each: how many frames (u16, 1-65535) and the input of those frames (9 bytes) |
+
+The input of a frame is the 8 keyboard rows, bit set = pressed (bits 0-4; row *r* is the one read with bit 8+*r* of the port at 0, as in
+`harness.ROWS`), and the Kempston byte (1 right, 2 left, 4 down, 8 up, 16 fire). The players record what `entradas()` gave the core in each
+frame and, when watching, put the track's input in its place just before `nx_frame()`. `player.exe --prueba FRAMES out.bin game.nxr`
+plays a track without a window and leaves the last picture, to compare it with the harness:
+
+```python
+track = harness.Track.load("game.nxr")
+track.check(nex, rom)                # ValueError if it was recorded with another .nex or ROM
+core.play_track(track)               # from core.frame to the end; frames=n for a stretch, each=f to look at every frame
+```
+
+`Track.new(nex, rom)` makes an empty one: append 9-byte inputs to `frames` and `save(path)`.
+
 ## When a game does not work
 
 1. Run `python check.py game.nex` and read the first problem: the others are often a consequence of it.
@@ -82,6 +106,7 @@ libraries) and `rom48()` (the 48K ROM for the dev scripts, see above), it has a 
 | `peek`, `phys`, `poke`, `poke_phys`, `registers(**changes)`, `pages()` | read and write memory (CPU view or 8K page) and registers; `poke` does not fire the watches |
 | `save_state()`, `load_state(bytes)`, `ram_offset()` | the whole state, also in the middle of a frame (image and sound of that frame included); the 224 RAM pages start at `ram_offset()` inside it |
 | `image_crc()` | CRC-32 of the image, to compare pictures without writing PNG |
+| `set_input(input)`, `play_track(track, frames, sound, each)`, `fps()` | put one frame's input (9 bytes, see [Tracks](#tracks)); play a track from `frame`; the frame rate the game has set (50 or 60 Hz, slightly off) |
 | `break_if(addr, what, op, value, mem, times, page)` | a PC breakpoint that stops only when a register (`a`...`l`, `bc`...`iy`) or the byte or word at `mem` compares true (`= != < > <= >=`, or `&` for bits in common), and only on the `times`-th time; checked in C |
 | `record_history(on)`, `history(n)` | a ring of the last 65536 instructions: `(pc, page, interrupt, frame)`, oldest first; an interrupt entry carries the interrupted PC. Loading a state clears it |
 | `ram()`, `palettes()`, `sprites()`, `patterns()`, `copper()`, `clip_windows()`, `misc()` | one copy of the 224 RAM pages, the 8 palettes (9-bit colour, bit 15 the Layer 2 priority), sprite attributes and patterns, the copper program, the clip windows, and the copper state, ports and frame timing |

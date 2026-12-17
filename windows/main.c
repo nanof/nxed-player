@@ -1,13 +1,15 @@
 /* main.c - reproductor para Windows: ventana (GDI), sonido (WASAPI), teclado y mando (XInput). Sin dependencias.
    El juego va pegado al final del propio .exe (empaqueta.py): ROM, .nex y un pie de 256 bytes.
 
-   Pruebas, sin ventana:  juego.exe --prueba FOTOGRAMAS salida.bin   (deja los pixeles RGBA del ultimo)
-   Ventana al fondo, sin foco ni pausa:  juego.exe --fondo */
+   Pruebas, sin ventana:  juego.exe --prueba FOTOGRAMAS salida.bin [partida.nxr]   (deja los pixeles RGBA del ultimo)
+   Ventana al fondo, sin foco ni pausa:  juego.exe --fondo
+   Ver una partida grabada:  juego.exe partida.nxr, o arrastrarla a la ventana; F2 graba una (Documentos\NXED) */
 #define COBJMACROS
 #define INITGUID
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <timeapi.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -86,18 +88,97 @@ static void carga(void) {
     HeapFree(GetProcessHeap(), 0, tmp); CloseHandle(f);
 }
 
+/* --- pistas: la entrada de cada fotograma desde que arranca el juego, que repite la misma partida (Track en harness/harness.py) --- */
+static uint8_t entrada[9];                      /* la de este fotograma: 8 filas (bit a 1 = pulsada) y el joystick Kempston */
+static uint8_t *pista; static uint32_t pista_n, pista_cap, pista_pos, rom_crc;
+static int grabando, viendo;
+static uint32_t crc32(const uint8_t *p, uint32_t n) {
+    uint32_t c = 0xFFFFFFFF; int k;
+    while (n--) { c ^= *p++; for (k = 0; k < 8; k++) c = c >> 1 ^ (0xEDB88320 & (0u - (c & 1))); }
+    return ~c;
+}
+static int pista_sitio(uint32_t n) {
+    uint8_t *q;
+    if (n <= pista_cap) return 1;
+    n = n < 3000 * 9 ? 3000 * 9 : n * 2;
+    q = pista ? HeapReAlloc(GetProcessHeap(), 0, pista, n) : HeapAlloc(GetProcessHeap(), 0, n);
+    if (!q) return 0;
+    pista = q; pista_cap = n;
+    return 1;
+}
+static void graba(void) {                       /* F2: desde el principio del juego */
+    arranca(); viendo = 0; grabando = 1; pista_n = 0;
+    di(L"Recording from the start (F2 to stop)");
+}
+static void graba_para(void) {
+    static const char magia[16] = "NXED-TRACK-1";
+    wchar_t dir[MAX_PATH], path[MAX_PATH], id[40], *nombre; SYSTEMTIME t; HANDLE f; DWORD w; BOOL ok; uint32_t i, k, runs = 0, cab[4];
+    uint8_t reg[11];
+    grabando = 0;
+    if (!pista_n) return;
+    if (FAILED(SHGetFolderPathW(0, CSIDL_PERSONAL | CSIDL_FLAG_CREATE, 0, 0, dir))) { di(L"Could not save the recording"); return; }
+    lstrcatW(dir, L"\\NXED"); CreateDirectoryW(dir, 0);
+    MultiByteToWideChar(CP_UTF8, 0, pie.id, -1, id, 40);
+    GetLocalTime(&t);
+    wsprintfW(path, L"%s\\%s-%04d%02d%02d-%02d%02d%02d.nxr", dir, id, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    f = CreateFileW(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    if (f == INVALID_HANDLE_VALUE) { di(L"Could not save the recording"); return; }
+    for (i = 0; i < pista_n; i += k, runs++)
+        for (k = 1; i + k < pista_n && k < 65535 && !memcmp(pista + 9 * (i + k), pista + 9 * i, 9); k++) ;
+    cab[0] = pie.nex_crc; cab[1] = rom_crc; cab[2] = pista_n; cab[3] = runs;
+    ok = WriteFile(f, magia, 16, &w, 0) && WriteFile(f, cab, sizeof cab, &w, 0);
+    for (i = 0; ok && i < pista_n; i += k) {
+        for (k = 1; i + k < pista_n && k < 65535 && !memcmp(pista + 9 * (i + k), pista + 9 * i, 9); k++) ;
+        reg[0] = (uint8_t)k; reg[1] = (uint8_t)(k >> 8); memcpy(reg + 2, pista + 9 * i, 9);
+        ok = WriteFile(f, reg, 11, &w, 0);
+    }
+    CloseHandle(f);
+    nombre = path + lstrlenW(dir) + 1;
+    if (ok) { wsprintfW(aviso, L"Saved: Documents\\NXED\\%.40s", nombre); aviso_hasta = GetTickCount() + 4000; } else di(L"Could not save the recording");
+}
+static int ver(const wchar_t *path) {           /* una partida grabada: desde el principio del juego */
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0); LARGE_INTEGER n; DWORD r = 0;
+    uint8_t *d; uint32_t cab[4], i, k, at;
+    if (f == INVALID_HANDLE_VALUE) { di(L"Cannot open the recording"); return 0; }
+    GetFileSizeEx(f, &n);
+    if (n.QuadPart < 32 || n.QuadPart > 64u << 20) { CloseHandle(f); di(L"This is not an NXED recording"); return 0; }
+    d = HeapAlloc(GetProcessHeap(), 0, (SIZE_T)n.QuadPart);
+    ReadFile(f, d, (DWORD)n.QuadPart, &r, 0); CloseHandle(f);
+    memcpy(cab, d + 16, sizeof cab);
+    if (r != n.QuadPart || memcmp(d, "NXED-TRACK-1\0\0\0\0", 16) || 32 + 11ull * cab[3] > r) { HeapFree(GetProcessHeap(), 0, d); di(L"This is not an NXED recording"); return 0; }
+    if (cab[0] != pie.nex_crc || cab[1] != rom_crc) { HeapFree(GetProcessHeap(), 0, d); di(L"Recorded with another version"); return 0; }
+    if (!pista_sitio(cab[2] * 9)) { HeapFree(GetProcessHeap(), 0, d); return 0; }
+    for (i = 0, at = 32, pista_n = 0; i < cab[3]; i++, at += 11)
+        for (k = d[at] | d[at + 1] << 8; k-- && pista_n < cab[2]; pista_n++) memcpy(pista + 9 * pista_n, d + at + 2, 9);
+    HeapFree(GetProcessHeap(), 0, d);
+    arranca(); grabando = 0; viendo = 1; pista_pos = 0;
+    di(L"Watching the recording: any key to take over");
+    return 1;
+}
+static void pista_fotograma(void) {             /* despues de entradas(), antes de nx_frame() */
+    int r, b;
+    if (viendo) {
+        if (pista_pos >= pista_n) { viendo = 0; di(L"End of the recording"); return; }
+        memcpy(entrada, pista + 9 * pista_pos++, 9);
+        nx_keys_clear();
+        for (r = 0; r < 8; r++) for (b = 0; b < 5; b++) if (entrada[r] >> b & 1) nx_key(r, b, 1);
+        nx_joy(entrada[8]);
+    } else if (grabando && pista_sitio((pista_n + 1) * 9)) memcpy(pista + 9 * pista_n++, entrada, 9);
+}
+
 /* --- teclado y mando --- */
 static uint8_t pulsada[256], latente[256];      /* latente: pulsada desde el ultimo fotograma, para no perder toques cortos */
-static void tecla(int rb) { if (rb != 0xFF) nx_key(rb >> 4, rb & 15, 1); }
+static void pulsa(int r, int b) { entrada[r & 7] |= (uint8_t)(1 << b); nx_key(r, b, 1); }
+static void tecla(int rb) { if (rb != 0xFF) pulsa(rb >> 4, rb & 15); }
 static DWORD (WINAPI *xinput)(DWORD, XINPUT_STATE *);
 static void entradas(void) {
     static const char *filas[8] = {"\x10ZXCV", "ASDFG", "QWERT", "12345", "09876", "POIUY", "\x0DLKJH", " \x11MNB"};
     int r, b, k, joy = 0, dos = 0, start = 0; static int sin_mando, desde = -1;
-    nx_keys_clear();
-    for (r = 0; r < 8; r++) for (b = 0; b < 5; b++) { k = (uint8_t)filas[r][b]; if (pulsada[k] || latente[k]) nx_key(r, b, 1); }
+    nx_keys_clear(); ZeroMemory(entrada, sizeof entrada);
+    for (r = 0; r < 8; r++) for (b = 0; b < 5; b++) { k = (uint8_t)filas[r][b]; if (pulsada[k] || latente[k]) pulsa(r, b); }
 #define K(v) (pulsada[v] || latente[v])
-    if (K(VK_TAB)) nx_key(7, 1, 1);                             /* el cambio original / Next, mas a mano */
-    if (K(VK_BACK)) { nx_key(0, 0, 1); nx_key(4, 0, 1); }       /* CAPS + 0 = DELETE */
+    if (K(VK_TAB)) pulsa(7, 1);                             /* el cambio original / Next, mas a mano */
+    if (K(VK_BACK)) { pulsa(0, 0); pulsa(4, 0); }       /* CAPS + 0 = DELETE */
     if (K(VK_LEFT)) joy |= 2;
     if (K(VK_RIGHT)) joy |= 1;
     if (K(VK_UP)) joy |= 8;
@@ -115,7 +196,7 @@ static void entradas(void) {
             if (w & (XINPUT_GAMEPAD_A | (pie.pad[6] == 0xFF ? XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X : 0))) joy |= 16;
             dos = w & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X);
             start = w & XINPUT_GAMEPAD_START;
-            if (w & XINPUT_GAMEPAD_Y) nx_key(7, 1, 1);
+            if (w & XINPUT_GAMEPAD_Y) pulsa(7, 1);
         } else sin_mando = 100;                 /* preguntar por un mando que no esta es lento */
     }
     if (joy & 2) tecla(pie.pad[0]);
@@ -131,6 +212,7 @@ static void entradas(void) {
         if (desde >= 12) tecla(pie.pad[7]);
         if (desde < 17) desde++; else if (!start) desde = -1;
     }
+    entrada[8] = (uint8_t)joy;
     nx_joy(joy);
 }
 
@@ -185,6 +267,14 @@ static void pinta(HDC dc) {
     StretchDIBits(dc, x, y, dw, dh, 0, 0, NX_W, NX_H, nx_pixels(), (BITMAPINFO *)&bi, DIB_RGB_COLORS, SRCCOPY);
     if (y > 0) { PatBlt(dc, 0, 0, w, y, BLACKNESS); PatBlt(dc, 0, y + dh, w, h - y - dh, BLACKNESS); }
     if (x > 0) { PatBlt(dc, 0, y, x, dh, BLACKNESS); PatBlt(dc, x + dw, y, w - x - dw, dh, BLACKNESS); }
+    if (grabando) {
+        RECT c = {x + 8, y + 8, x + 200, y + 40};
+        static HFONT rec;
+        if (!rec) rec = CreateFontW(-20, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+        SelectObject(dc, rec); SetTextColor(dc, RGB(255, 48, 48)); SetBkMode(dc, TRANSPARENT);
+        DrawTextW(dc, L"\x25CF REC", -1, &c, DT_LEFT | DT_SINGLELINE | DT_TOP);
+        SetBkMode(dc, OPAQUE);
+    }
     if (en_pausa || GetTickCount() < aviso_hasta) {
         const wchar_t *t = en_pausa ? L"PAUSED" : aviso; RECT c = {0, y + 8, w, y + 48};
         static HFONT fuente;
@@ -216,9 +306,11 @@ static LRESULT CALLBACK proc(HWND v, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_F11 || (w == VK_RETURN && m == WM_SYSKEYDOWN)) { pantalla_completa(); return 0; }
         if (w == VK_ESCAPE) { if (completa) pantalla_completa(); return 0; }
         if (w == VK_F5) { guarda(); return 0; }
-        if (w == VK_F9) { carga(); return 0; }
+        if (w == VK_F9) { if (grabando || viendo) { grabando = viendo = 0; } carga(); return 0; }       /* una grabacion va desde el principio */
         if (w == VK_F8) { rellenar = !rellenar; return 0; }
-        if (w == VK_F12) { arranca(); di(L"Restarted"); return 0; }
+        if (w == VK_F12) { grabando = viendo = 0; arranca(); di(L"Restarted"); return 0; }
+        if (w == VK_F2) { if (grabando) graba_para(); else graba(); return 0; }
+        if (viendo && w != VK_PAUSE) { viendo = 0; di(L"Your turn"); }
         if (w == VK_PAUSE) { en_pausa = !en_pausa; InvalidateRect(v, 0, 0); return 0; }
         pulsada[w & 255] = latente[w & 255] = 1;
         return 0;
@@ -229,15 +321,17 @@ static LRESULT CALLBACK proc(HWND v, UINT m, WPARAM w, LPARAM l) {
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT p; pinta(BeginPaint(v, &p)); EndPaint(v, &p); return 0; }
     case WM_SETCURSOR: if (completa && LOWORD(l) == HTCLIENT) { SetCursor(0); return 1; } break;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_DROPFILES: { wchar_t p[MAX_PATH]; if (DragQueryFileW((HDROP)w, 0, p, MAX_PATH)) ver(p); DragFinish((HDROP)w); return 0; }
+    case WM_DESTROY: if (grabando) graba_para(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(v, m, w, l);
 }
 
-static int prueba(int n, const wchar_t *path) {
+static int prueba(int n, const wchar_t *path, const wchar_t *partida) {
     DWORD w; HANDLE f; LARGE_INTEGER a, b, q;
+    if (partida && !ver(partida)) return 2;
     QueryPerformanceFrequency(&q); QueryPerformanceCounter(&a);
-    while (n-- > 0) nx_frame();
+    while (n-- > 0) { if (viendo) pista_fotograma(); nx_frame(); }
     QueryPerformanceCounter(&b);
     f = CreateFileW(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
     if (f == INVALID_HANDLE_VALUE) return 1;
@@ -252,7 +346,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR linea, int muestra) {
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     (void)prev; (void)linea;
     if (!carga_paquete() || !arranca()) { MessageBoxW(0, L"There is no game inside this program.", L"NXED", MB_ICONERROR); return 1; }
-    if (argc == 4 && !lstrcmpW(argv[1], L"--prueba")) return prueba(_wtoi(argv[2]), argv[3]);
+    rom_crc = crc32(paquete, pie.rom_len);
+    if ((argc == 4 || argc == 5) && !lstrcmpW(argv[1], L"--prueba")) return prueba(_wtoi(argv[2]), argv[3], argc == 5 ? argv[4] : 0);
     al_fondo = argc > 1 && !lstrcmpW(argv[1], L"--fondo");
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(0, COINIT_APARTMENTTHREADED);
@@ -269,6 +364,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR linea, int muestra) {
     r.right -= r.left; r.bottom -= r.top;
     ventana = CreateWindowExW(al_fondo ? WS_EX_NOACTIVATE : 0, L"NXED", titulo, WS_OVERLAPPEDWINDOW, zona.left + (zona.right - zona.left - r.right) / 2, zona.top + (zona.bottom - zona.top - r.bottom) / 2,
                               r.right, r.bottom, 0, 0, inst, 0);
+    DragAcceptFiles(ventana, TRUE);
+    if (argc == 2 && argv[1][0] != '-') ver(argv[1]);
     if (al_fondo) { SetWindowPos(ventana, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); } else ShowWindow(ventana, muestra);
     QueryPerformanceFrequency(&frec); QueryPerformanceCounter(&toca);
     timeBeginPeriod(1);
@@ -280,7 +377,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR linea, int muestra) {
             cola = audio_cola();
             QueryPerformanceCounter(&ya);
             if (cola >= 0 ? cola >= NX_RATE * 45 / 1000 : ya.QuadPart < toca.QuadPart) break;
-            entradas(); nx_frame(); hechos++;
+            entradas(); pista_fotograma(); nx_frame(); hechos++;
             audio_echa(nx_audio(), nx_audio_count());
             toca.QuadPart += (LONGLONG)(frec.QuadPart / nx_fps());
             if (ya.QuadPart - toca.QuadPart > frec.QuadPart / 5) toca = ya;

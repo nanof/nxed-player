@@ -22,6 +22,7 @@ button:focus-visible { outline: 2px solid #00dbff; }
 #tacto button { padding: 0; font-size: 20px; }
 #tacto .ancho { grid-column: span 3; }
 @media (pointer: coarse) { #tacto { display: flex; } }
+#graba.rec { background: #600; border-color: #f33; color: #fff; }
 #oferta { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 4px 8px 0; padding: 8px 12px; border: 1px solid #ffc828; border-radius: 4px; background: #1a1400; color: #ffe9a8; text-align: center; }
 #oferta[hidden] { display: none; }
 #oferta a, #descarga { background: #ffc828; color: #000; border: 0; border-radius: 4px; padding: 6px 12px; font: inherit; font-weight: 600; text-decoration: none; }
@@ -49,6 +50,8 @@ button:focus-visible { outline: 2px solid #00dbff; }
 <div id="barra">
   <button id="modo" title="Symbol Shift (Tab or Ctrl)"></button>
   <button id="guarda">Save</button><button id="carga">Load</button><button id="reinicia">Restart</button>
+  <button id="graba" title="Record a game from the start, to watch it again or share it">Record</button><button id="ver" title="Watch a recorded game (.nxr); you can also drop it here">Watch</button>
+  <input type="file" id="fichero" accept=".nxr" hidden>
   <a id="descarga" target="_blank" rel="noopener" hidden>Download</a>
   <button id="sonido">Sound: on</button><button id="pantalla">Full screen</button>
 </div>
@@ -84,6 +87,7 @@ async function prepara() {
   dirRom = mem.buffer.byteLength; dirNex = dirRom + rom.length; largo = nex.length;
   mem.grow(Math.ceil((rom.length + nex.length) / 65536));
   new Uint8Array(mem.buffer, dirRom, rom.length).set(rom); new Uint8Array(mem.buffer, dirNex, nex.length).set(nex);
+  romCrc = crc32(rom);
   if (!arranca()) throw new Error("bad game file");
   listo = true;
   $("dice").textContent = "Click, tap or press Enter to play";
@@ -91,9 +95,10 @@ async function prepara() {
 }
 function arranca() { X.nx_set_rom(dirRom); return X.nx_load(dirNex, largo) === 0; }
 
-function tecla(rb) { if (rb !== 0xFF) X.nx_key(rb >> 4, rb & 15, 1); }
+const entrada = new Uint8Array(9);                  // la de este fotograma: 8 filas (bit a 1 = pulsada) y el joystick Kempston
+function tecla(rb) { if (rb !== 0xFF) { entrada[rb >> 4 & 7] |= 1 << (rb & 15); X.nx_key(rb >> 4, rb & 15, 1); } }
 function entradas() {
-  X.nx_keys_clear();
+  X.nx_keys_clear(); entrada.fill(0);
   for (const k of new Set([...pulsadas.keys(), ...latentes])) if (TECLAS[k]) TECLAS[k].forEach(tecla);
   latentes.clear();
   const d = dir.map((v, i) => v || dirLat[i]);
@@ -121,12 +126,64 @@ function entradas() {
     if (inicioDesde < 17) inicioDesde++; else if (!start) inicioDesde = -1;
   }
   d.forEach((v, i) => { if (v) { tecla(JUEGO.mando[i]); joy |= KEMPSTON[i]; } });
+  entrada[8] = joy;
   X.nx_joy(joy);
 }
 
+// Partidas grabadas (.nxr): la entrada de cada fotograma desde que arranca el juego, que repite la misma partida
+let grabada = null, viendo = null, vista = 0, romCrc = 0;
+function crc32(b) {
+  let c = -1;
+  for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (0xEDB88320 & -(c & 1)); }
+  return ~c >>> 0;
+}
+function pista() {                                    // despues de entradas(), antes de nx_frame()
+  if (viendo) {
+    if (vista >= viendo.length / 9) { viendo = null; return dice("End of the recording"); }
+    const e = viendo.subarray(9 * vista, 9 * ++vista);
+    X.nx_keys_clear();
+    for (let r = 0; r < 8; r++) for (let b = 0; b < 5; b++) if (e[r] >> b & 1) X.nx_key(r, b, 1);
+    X.nx_joy(e[8]);
+  } else if (grabada) grabada.push(entrada.slice());
+}
+function graba() {
+  if (!listo) return;
+  if (!grabada) { arranca(); viendo = null; grabada = []; $("graba").classList.add("rec"); $("graba").textContent = "Stop"; return dice("Recording from the start"); }
+  const f = grabada; grabada = null; $("graba").classList.remove("rec"); $("graba").textContent = "Record";
+  if (!f.length) return;
+  const runs = [];
+  for (let i = 0, k; i < f.length; i += k) {
+    for (k = 1; i + k < f.length && k < 65535 && f[i + k].every((v, j) => v === f[i][j]); k++) ;
+    runs.push([k, f[i]]);
+  }
+  const b = new Uint8Array(32 + 11 * runs.length), v = new DataView(b.buffer);
+  b.set(new TextEncoder().encode("NXED-TRACK-1"));
+  [JUEGO.crc, romCrc, f.length, runs.length].forEach((x, i) => v.setUint32(16 + 4 * i, x, true));
+  runs.forEach(([k, e], i) => { v.setUint16(32 + 11 * i, k, true); b.set(e, 34 + 11 * i); });
+  const a = document.createElement("a"), t = new Date(), d = n => String(n).padStart(2, "0");
+  a.href = URL.createObjectURL(new Blob([b], {type: "application/octet-stream"}));
+  a.download = `${JUEGO.id}-${t.getFullYear()}${d(t.getMonth() + 1)}${d(t.getDate())}-${d(t.getHours())}${d(t.getMinutes())}${d(t.getSeconds())}.nxr`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  dice("Recording saved");
+}
+async function ver(fichero) {
+  if (!listo) return;
+  const b = new Uint8Array(await fichero.arrayBuffer()), v = new DataView(b.buffer);
+  if (b.length < 32 || new TextDecoder().decode(b.subarray(0, 12)) !== "NXED-TRACK-1" || 32 + 11 * v.getUint32(28, true) > b.length) return dice("This is not an NXED recording");
+  if (v.getUint32(16, true) !== JUEGO.crc || v.getUint32(20, true) !== romCrc) return dice("Recorded with another version");
+  const n = v.getUint32(24, true), e = new Uint8Array(9 * n);
+  for (let i = 0, f = 0, at = 32; i < v.getUint32(28, true); i++, at += 11)
+    for (let k = v.getUint16(at, true); k-- && f < n; f++) e.set(b.subarray(at + 2, at + 11), 9 * f);
+  if (grabada) graba();
+  arranca(); viendo = e; vista = 0;
+  dice("Watching the recording: any key to take over");
+  empieza();
+}
+function deja() { if (viendo) { viendo = null; dice("Your turn"); } }
+
 // El sonido en cola marca el ritmo: cada fotograma es un trozo de audio programado justo detras del anterior
 function fotograma() {
-  entradas(); X.nx_frame();
+  entradas(); pista(); X.nx_frame();
   if (ITCH && ++jugados === Math.round(ITCH.minutos * 3000)) ofrece();
   const n = X.nx_audio_count(), s = new Int16Array(mem.buffer, X.nx_audio(), n * 2), b = ctx.createBuffer(2, n, RITMO);
   const l = b.getChannelData(0), r = b.getChannelData(1);
@@ -203,7 +260,7 @@ addEventListener("resize", encaja); encaja();
 addEventListener("keydown", e => {
   if (e.metaKey || e.altKey || /^F\d/.test(e.code)) return;
   if (!anda) { if (e.code === "Enter" || e.code === "Space") { e.preventDefault(); empieza(); } return; }
-  if (TECLAS[e.code] || e.code in FLECHAS) { e.preventDefault(); if (!e.repeat) { pulsadas.set(e.code, 1); latentes.add(e.code); if (e.code in FLECHAS) dirLat[FLECHAS[e.code]] = 1; } }
+  if (TECLAS[e.code] || e.code in FLECHAS) { e.preventDefault(); deja(); if (!e.repeat) { pulsadas.set(e.code, 1); latentes.add(e.code); if (e.code in FLECHAS) dirLat[FLECHAS[e.code]] = 1; } }
 });
 addEventListener("keyup", e => pulsadas.delete(e.code));
 addEventListener("blur", para);
@@ -212,7 +269,7 @@ $("inicio").onclick = empieza;
 for (const b of document.querySelectorAll("#barra button")) b.addEventListener("click", () => b.blur());     // que SPACE siga siendo del juego
 for (const b of document.querySelectorAll("#tacto button")) {
   const i = +b.dataset.d;
-  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); dir[i] = dirLat[i] = 1; };
+  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); deja(); dir[i] = dirLat[i] = 1; };
   b.onpointerup = b.onpointercancel = () => dir[i] = 0;
 }
 $("uno").textContent = JUEGO.botones[0];
@@ -221,8 +278,13 @@ if (dosBotones) { $("dos").hidden = false; $("dos").textContent = JUEGO.botones[
 $("modo").textContent = JUEGO.modo; $("modo").hidden = !JUEGO.modo;
 $("modo").onclick = () => { if (anda) { pulsadas.set("Tab", 1); setTimeout(() => pulsadas.delete("Tab"), 120); } };
 $("guarda").onclick = () => listo && guarda();
-$("carga").onclick = () => listo && carga();
-$("reinicia").onclick = () => { if (listo) arranca(); };
+$("carga").onclick = () => { if (listo) { grabada && graba(); viendo = null; carga(); } };      // una grabacion va desde el principio
+$("reinicia").onclick = () => { if (listo) { grabada && graba(); viendo = null; arranca(); } };
+$("graba").onclick = graba;
+$("ver").onclick = () => listo && $("fichero").click();
+$("fichero").onchange = () => { const f = $("fichero").files[0]; $("fichero").value = ""; if (f) ver(f); };
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) ver(f); });
 $("sonido").onclick = () => { callado = !callado; $("sonido").textContent = "Sound: " + (callado ? "off" : "on"); if (gan) gan.gain.value = callado ? 0 : 1; };
 $("pantalla").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
 if (!document.documentElement.requestFullscreen) $("pantalla").hidden = true;      // iPhone

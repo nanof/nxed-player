@@ -111,9 +111,15 @@ one just work.
 | Full screen | F11 or Alt+Enter (Esc leaves) | button |
 | Fill the window without integer scaling | F8 | automatic when 2× does not fit |
 | Restart / pause | F12 / Pause | button / switching to another window |
+| Record a game from the start / stop | F2 (saved in `Documents\NXED`) | Record / Stop (downloads it) |
+| Watch a recorded game (`.nxr`) | drop it on the window, or `game.exe game.nxr` | Watch, or drop it on the page |
 
 There is one saved game per game, kept in `%LOCALAPPDATA%\NXED` or in the browser storage. It only loads into the same `.nex`: a new
 version of the game starts clean.
+
+A recorded game (`.nxr`) is the keys of every frame from the start, a few kilobytes for many minutes. Watching it plays the same game
+again, on Windows, in the browser or in the [harness](docs/development.md#tracks); press any game key to take over. Like a saved game, it
+only plays in the same `.nex` (and the same ROM).
 
 The `.exe` is not signed, so the first time someone opens one they downloaded, Windows SmartScreen shows a warning ("More info" → "Run
 anyway"). Signing it needs a code-signing certificate of your own.
