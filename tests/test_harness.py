@@ -160,4 +160,5 @@ def test_poke_y_registros(demo):
     assert n.peek(s["by"]) == b"\x55"
     n.poke_phys(4, s["bx"] - 0x8000, b"\x34\x12")       # $8000 = pagina 4
     assert n.peek(s["bx"], 2) == b"\x34\x12"
+    assert n.phys(4, s["bx"] - 0x8000, 2) == n.phys(2, s["bx"] - 0x8000 + 2 * 8192, 2) == b"\x34\x12"    # por pagina o de mas atras
     assert n.registros(a=0x42)["a"] == 0x42

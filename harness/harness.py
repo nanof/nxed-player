@@ -161,8 +161,8 @@ class Nucleo:
         return bytes(self.d.t_peek((dir + i) & 0xFFFF) for i in range(n))
 
     def phys(self, pagina: int, dir: int, n: int = 1) -> bytes:
-        """RAM by 8K page, whatever is mapped."""
-        return C.string_at(self.d.nx_state() + self.ram_offset() + pagina * 8192 + (dir & 8191), n)
+        """RAM by 8K page, whatever is mapped; `dir` can go past the page (the pages are consecutive)."""
+        return C.string_at(self.d.nx_state() + self.ram_offset() + pagina * 8192 + dir, n)
 
     def ram_offset(self) -> int:
         return self.d.nx_state_size() - 224 * 8192
