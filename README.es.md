@@ -119,12 +119,6 @@ nueva del juego empieza de cero.
 El `.exe` no va firmado: la primera vez que alguien abre uno descargado, Windows SmartScreen avisa («Más información» → «Ejecutar de todas
 formas»). Firmarlo requiere un certificado de firma de código propio.
 
-## Publicar en itch.io
-
-Con un apartado `[itch]`, `pack.py` escribe también `<id>-itch.zip`. En la página del juego en itch.io elige *Kind of project: HTML*, sube el
-zip, marca *This file will be played in the browser* y pon un tamaño de unos 800 × 700. La página enseña un botón *Download* y, a los minutos
-indicados, un aviso pequeño que no tapa el juego. Puedes subir además el `.exe` (y el propio `.nex`) como descargas.
-
 ## Revisar un juego
 
 ```

@@ -118,12 +118,6 @@ version of the game starts clean.
 The `.exe` is not signed, so the first time someone opens one they downloaded, Windows SmartScreen shows a warning ("More info" → "Run
 anyway"). Signing it needs a code-signing certificate of your own.
 
-## Publishing on itch.io
-
-Add an `[itch]` section and `pack.py` also writes `<id>-itch.zip`. On your itch.io game page choose *Kind of project: HTML*, upload the zip,
-tick *This file will be played in the browser* and use a viewport of about 800 × 700. The page shows a *Download* button and, after the
-minutes you set, a small banner that does not cover the game. You can also upload the `.exe` (and the `.nex` itself) as downloads.
-
 ## Checking a game
 
 ```
