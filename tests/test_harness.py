@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "harness")]
 import rom  # noqa: E402
-from harness import Core, harness_path  # noqa: E402
+from harness import Core, Track, harness_path  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not (harness_path().is_file() and rom.sjasmplus()), reason="needs the harness (python build.py harness) and sjasmplus")
 
@@ -257,3 +257,28 @@ def test_who_writes_the_palette(tmp_path):
     assert q[(1, 5)] == [(0x800A, 4, q[(1, 5)][0][2], 1)]    # Layer 2 (selection 1), entry 5
     assert q[(1, 6)][0][:3] == (0x8020, 4, 0x8010)            # the next entry, from the routine: it returns to $8010
     assert n.palettes()[1][6] >> 1 == 0x1C
+
+
+def test_a_track_replays_the_same_game(tmp_path, demo):
+    nex, _ = demo
+    rnd = random.Random(5)
+    a = fresh(nex)
+    track = Track.new(nex.read_bytes(), rom.rom())
+    for _ in range(300):                                # 3000 frames: a new input every 10
+        state = bytes(rnd.choice([0, 0, 1, 2, 4, 16]) if i in (5, 7) else 0 for i in range(8)) + bytes([rnd.choice([0, 1, 2, 8, 17])])
+        track.frames += [state] * 10
+    a.play_track(track)
+    ref = (ram(a), a.image_crc(), a.registers())
+    track.save(tmp_path / "t.nxr")
+    assert (tmp_path / "t.nxr").stat().st_size < 32 + 11 * 300 + 1
+    again = Track.load(tmp_path / "t.nxr")
+    assert again == track
+    again.check(nex.read_bytes(), rom.rom())
+    with pytest.raises(ValueError):
+        again.check(nex.read_bytes() + b"x", rom.rom())
+    b = fresh(nex)
+    b.play_track(again, frames=1000)                    # in two stretches, as a player that pauses
+    assert b.frame == 1000
+    b.play_track(again)
+    assert (ram(b), b.image_crc(), b.registers()) == ref
+    assert 49 < b.fps() < 61

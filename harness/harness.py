@@ -63,6 +63,7 @@ class Core:
         d.t_image_crc.restype = d.t_state_size.restype = d.nx_state_size.restype = C.c_uint32
         d.t_warnings.restype = C.c_char_p
         d.t_cpu.restype = C.POINTER(Cpu)
+        d.nx_fps.restype = C.c_double
         d.t_peek.restype = d.t_phys.restype = C.c_uint8
         d.nx_reset()
         if rom:
@@ -101,6 +102,29 @@ class Core:
         self.d.nx_keys_clear()
         for k in filter(None, text.split("+")):
             self.d.nx_key(*KEYS[k.upper()], 1)
+
+    def set_input(self, state: bytes) -> None:
+        """Sets the 8 keyboard rows and the Kempston joystick at once, as a Track keeps them (see Track)."""
+        self.d.nx_keys_clear()
+        for row in range(8):
+            for bit in range(5):
+                if state[row] >> bit & 1:
+                    self.d.nx_key(row, bit, 1)
+        self.d.nx_joy(state[8])
+
+    def play_track(self, track: "Track", frames: int | None = None, sound: bool = False, each=None) -> None:
+        """Runs the track from where it is (self.frame is the track frame), like the player does: the input of each frame, then the
+        frame. Stops at the end of the track or after `frames`; each(core) is called after every frame. Load the .nex first."""
+        end = len(track.frames) if frames is None else min(len(track.frames), self.frame + frames)
+        while self.frame < end:
+            self.set_input(track.frames[self.frame])
+            self.run(1, sound)
+            if each:
+                each(self)
+
+    def fps(self) -> float:
+        """Frames per second of the machine as the game set it up (50 Hz or 60 Hz timing)."""
+        return self.d.nx_fps()
 
     def run(self, frames: int = 1, sound: bool = False) -> None:
         """Runs whole frames; with sound, appends the samples to self.sound."""
@@ -301,6 +325,62 @@ class Core:
     def layers(self, mask: int = 15) -> None:
         """Layers drawn from now on: 1 ULA, 2 Layer 2, 4 sprites, 8 tilemap (15, all). The picture is made as the frame runs."""
         self.d.t_layers(mask)
+
+
+TRACK_MAGIC = b"NXED-TRACK-1".ljust(16, b"\0")
+NO_INPUT = bytes(9)
+
+
+@dataclass
+class Track:
+    """A recorded game: the input of every frame from the moment the .nex is loaded, which replays exactly the same game, because the
+    core is deterministic. Each frame is 9 bytes: the 8 keyboard rows (as in ROWS; bit set = key down, bits 0-4) and the Kempston
+    joystick (1 right, 2 left, 4 down, 8 up, 16 fire). The player records them (.nxr) and plays them back.
+
+    File: "NXED-TRACK-1" padded to 16 bytes; then, little endian, u32 CRC-32 of the .nex, u32 CRC-32 of the ROM, u32 frames, u32 runs;
+    then the runs, 11 bytes each: u16 frames (1-65535) and the 9 bytes of input they keep."""
+    nex_crc: int
+    rom_crc: int
+    frames: list
+
+    @classmethod
+    def new(cls, nex: bytes, rom: bytes) -> "Track":
+        return cls(zlib.crc32(nex), zlib.crc32(rom), [])
+
+    def save(self, path) -> None:
+        runs = []
+        for f in self.frames:
+            f = bytes(f)
+            if len(f) != 9:
+                raise ValueError("a track frame is 9 bytes")
+            if runs and runs[-1][1] == f and runs[-1][0] < 65535:
+                runs[-1][0] += 1
+            else:
+                runs.append([1, f])
+        body = b"".join(struct.pack("<H", n) + f for n, f in runs)
+        Path(path).write_bytes(TRACK_MAGIC + struct.pack("<IIII", self.nex_crc, self.rom_crc, len(self.frames), len(runs)) + body)
+
+    @classmethod
+    def load(cls, path) -> "Track":
+        data = Path(path).read_bytes()
+        if data[:16] != TRACK_MAGIC or len(data) < 32:
+            raise ValueError(f"{path}: not an NXED track")
+        nex_crc, rom_crc, total, n = struct.unpack_from("<IIII", data, 16)
+        frames, at = [], 32
+        for _ in range(n):
+            k = struct.unpack_from("<H", data, at)[0]
+            frames += [data[at + 2:at + 11]] * k
+            at += 11
+        if len(frames) != total:
+            raise ValueError(f"{path}: damaged track ({len(frames)} frames, the header says {total})")
+        return cls(nex_crc, rom_crc, frames)
+
+    def check(self, nex: bytes, rom: bytes) -> None:
+        """Raises ValueError if the track was recorded with another .nex or another ROM: it would not replay the same game."""
+        if zlib.crc32(nex) != self.nex_crc:
+            raise ValueError("the track was recorded with another version of the game")
+        if zlib.crc32(rom) != self.rom_crc:
+            raise ValueError("the track was recorded with another ROM")
 
 
 def save_png(path, rgba: bytes, w: int = W, h: int = H) -> None:
