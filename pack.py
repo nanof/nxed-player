@@ -7,7 +7,7 @@
     python pack.py game.nex [--config game.toml] [--out folder] [--no-check] [--rom file]
 
 The settings (title, controls, labels) go in a TOML file; by default the one next to the .nex with the same name. See README.md.
-Before writing anything it plays the game with random keys (check.py, about half a minute) and refuses to package it if the game uses
+Before writing anything it plays the game with random keys (check.py, under a minute) and refuses to package it if the game uses
 something the player does not support. --no-check skips that.
 
 Needs the engine built (python build.py) or the release kit, which already has it in build/.
@@ -132,7 +132,7 @@ def exe(cfg: dict, nex: bytes, rom: bytes, out: Path) -> Path | None:
         return None
     destino = out / f"{cfg['id']}.exe"
     destino.write_bytes(motor.read_bytes())
-    if sys.platform == "win32":         # en otro sistema sale con el icono por defecto
+    if sys.platform == "win32":         # en otro sistema sale sin icono
         recursos(destino, cfg["icon"])
     with destino.open("ab") as f:
         f.write(rom + nex + pie(cfg["id"], cfg["title"], nex, rom, cfg["controls"]))

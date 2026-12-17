@@ -23,7 +23,8 @@ quien quiera hacer lo mismo con sus juegos de Next.
 
 ## Qué es y qué no es
 
-El reproductor emula **la parte de la Next que usan esos juegos**, no la máquina entera. Muchos juegos caseros funcionarán tal cual; otros no.
+El reproductor emula **la parte de la Next que usan esos juegos**, no la máquina entera. De momento solo se ha probado con esos ports y la
+demo de aquí. Un juego que sea un solo `.nex` y no use la tarjeta SD ni NextZXOS tiene buenas opciones; muchos otros no funcionarán.
 No hace falta adivinarlo: antes de empaquetar, `pack.py` juega un rato con teclas al azar y se niega a empaquetar si el juego toca algo que el
 reproductor no soporta, diciendo qué y dónde (ver [Revisar un juego](#revisar-un-juego)).
 
@@ -39,7 +40,7 @@ DAC, ratón, contención de memoria y DMA en ráfaga con preescala.
 
 Hace falta **Python 3.11 o posterior**. Con el kit, nada más para empaquetar un juego.
 
-1. Descarga el kit (`nxed-player-<versión>.zip`) de la página de Releases y descomprímelo. Trae el motor ya compilado en `build/`.
+1. Descarga el kit (`nxed-player-<versión>.zip`) de la página de Releases, cuando haya una publicada, y descomprímelo. Trae el motor ya compilado en `build/`.
    (O compílalo tú: ver [Compilar](#compilar).)
 2. Pon un fichero de ajustes junto al juego, con el mismo nombre: `mijuego.nex` → `mijuego.toml` (ver [Ajustes](#ajustes)).
 3. Ejecuta:
@@ -48,7 +49,7 @@ Hace falta **Python 3.11 o posterior**. Con el kit, nada más para empaquetar un
    python pack.py ruta/a/mijuego.nex
    ```
 
-   Tras medio minuto de revisión tendrás `mijuego.exe` y `mijuego.html` en la misma carpeta.
+   Tras menos de un minuto de revisión tendrás `mijuego.exe` y `mijuego.html` en la misma carpeta.
 
 Para probarlo antes con la demo de [example/](example) (una bola que se mueve sobre un cielo en Layer 2 y pita con el AY), ensámblala con
 [sjasmplus](https://github.com/z00m128/sjasmplus) y empaquétala:
@@ -163,7 +164,7 @@ python build.py kit          # dist/nxed-player-<versión>.zip, para quien no te
 | Arnés de la revisión | `build/harness.dll` / `.so` / `.dylib` | MSVC en Windows; `cc`, `clang` o `gcc` en Linux y macOS |
 
 Las herramientas se buscan en las variables `SJASMPLUS`, `CLANG` y `CC`, en el `PATH` o en sus carpetas de instalación habituales.
-`pack.py` funciona donde funcione Python: en Linux o macOS escribe el mismo `.exe` (con el icono por defecto) y el mismo `.html`.
+`pack.py` funciona donde funcione Python: en Linux o macOS escribe el mismo `.exe` (sin icono: Windows enseña el genérico) y el mismo `.html`.
 
 Pruebas: `python -m pytest tests` (algunas se saltan si falta compilar alguna parte).
 

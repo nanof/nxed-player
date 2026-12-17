@@ -23,8 +23,9 @@ who wants to do the same with their own Next games.
 
 ## What it is and what it is not
 
-The player emulates **the part of the Next that those games use**, not the whole machine. Many homebrew games will run as they are; some
-will not. You do not need to guess: before packaging, `pack.py` plays the game for a while with random keys and refuses to package it if
+The player emulates **the part of the Next that those games use**, not the whole machine. So far it has only been tried with those
+ports and the demo here. A game that is a single `.nex` and does not use the SD card or NextZXOS stands a good chance; many others will
+not. You do not need to guess: before packaging, `pack.py` plays the game for a while with random keys and refuses to package it if
 it touches something the player does not support, telling you what and where (see [Checking a game](#checking-a-game)).
 
 Supported: Z80N CPU at every speed, ULA screen, Layer 2 (256×192, 320×256, 640×256), tilemap (40 and 80 columns), 128 hardware sprites
@@ -39,7 +40,7 @@ mouse, memory contention, and DMA burst mode with prescaler.
 
 You need **Python 3.11 or later**. Nothing else to package a game if you use the release kit.
 
-1. Download the kit (`nxed-player-<version>.zip`) from the Releases page and unzip it. It has the engine already built in `build/`.
+1. Download the kit (`nxed-player-<version>.zip`) from the Releases page, once there is a release, and unzip it. It has the engine already built in `build/`.
    (Or build it yourself: see [Building from source](#building-from-source).)
 2. Put a settings file next to your game, with the same name: `mygame.nex` → `mygame.toml` (see [Settings](#settings)).
 3. Run:
@@ -48,7 +49,7 @@ You need **Python 3.11 or later**. Nothing else to package a game if you use the
    python pack.py path/to/mygame.nex
    ```
 
-   After about half a minute of checking you get `mygame.exe` and `mygame.html` in the same folder.
+   After under a minute of checking you get `mygame.exe` and `mygame.html` in the same folder.
 
 To try it first with the demo in [example/](example) (a ball you move over a Layer 2 sky, which beeps on the AY), assemble it with
 [sjasmplus](https://github.com/z00m128/sjasmplus) and package it:
@@ -162,7 +163,7 @@ python build.py kit          # dist/nxed-player-<version>.zip, for people withou
 | Check harness | `build/harness.dll` / `.so` / `.dylib` | MSVC on Windows; `cc`, `clang` or `gcc` on Linux and macOS |
 
 Tools are found through the `SJASMPLUS`, `CLANG` and `CC` environment variables, the `PATH`, or their usual install folders.
-`pack.py` itself runs anywhere Python does: on Linux or macOS it writes the same `.exe` (with the default icon) and `.html`.
+`pack.py` itself runs anywhere Python does: on Linux or macOS it writes the same `.exe` (without an icon: Windows shows the generic one) and `.html`.
 
 Tests: `python -m pytest tests` (some are skipped if a part is not built).
 
