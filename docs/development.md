@@ -84,10 +84,12 @@ Build the harness first (`python build.py harness`).
 | `historia(on)`, `historial(n)` | a ring of the last 65536 instructions: `(pc, page, interrupt, frame)`, oldest first; an interrupt entry carries the interrupted PC. Loading a state clears it |
 | `ram()`, `paletas()`, `sprites()`, `patrones()`, `copper()`, `recortes()`, `varios()` | one copy of the 224 RAM pages, the 8 palettes (9-bit colour, bit 15 the Layer 2 priority), sprite attributes and patterns, the copper program, the clip windows, and the copper state, ports and frame timing |
 | `capas(mascara)` | draw only some layers from the next frame on (1 ULA, 2 Layer 2, 4 sprites, 8 tilemap): to look at each one on its own |
+| `zonas(clases)`, `zona_pon(pagina, desde, n, clase)`, `vigila_zonas(on)`, `zona_info()` | a class for each byte of the 224 pages (0 nothing, 1 game code, 2 port code, 3 fixed table) and a guard that stops (`motivo` `zona`) on a write the classes rule out: game code written by the port or by the stack, port code written by anything but port code or by the stack, any table. Writes that leave the byte as it was and writes through the Layer 2 window of port `$123B` do not count. `zona_info()` says page, offset, class, the writer's class, whether it was the stack, SP and the writer's page; `zona_pon` silences a range |
+| `paleta_quien(on)`, `paleta_quienes()` | for each palette entry, up to 4 writers: the instruction (PC and page), the word on top of the stack (the likely return of the routine that called it) and how many times |
 
 The cost: with nothing armed the core checks one flag after each instruction (`nx_ganchos`), which does not show in the speed. The history adds a call per instruction while it is on (about 30 % slower). The C side
 is in `harness/harness.c` (`t_corre`, `t_pc`, `t_escribe`, `t_lee_bp`, `t_puerto`, `t_motivo`, `t_guarda`, `t_carga`, `t_huella`...); in the core
-the hooks are a handful of `#ifdef NX_TRACE` lines in `next.c`, `z80.c` (`nx_on_int`), `video.c` (`nx_capas`) and `audio.c`, and `nx_frame` keeps what it carries from one
+the hooks are a handful of `#ifdef NX_TRACE` lines in `next.c` (`nx_vigila`, `nx_on_pal`, `nx_wr_l2`), `z80.c` (`nx_on_int`), `video.c` (`nx_capas`) and `audio.c`, and `nx_frame` keeps what it carries from one
 stretch to the next in `nx_bucle` so it can stop and go on. `tests/test_harness.py` shows each one on the demo.
 
 ## Releasing
