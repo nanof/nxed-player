@@ -65,8 +65,9 @@ Build the harness first (`python build.py harness`).
 
 ## Debugging a game with the harness
 
-`harness.Nucleo` runs a `.nex` from Python with the core in the same process. Besides `carga`, `teclas`, `corre`, `pixeles`, `png` and
-`avisos`, it has a debugging side that runs entirely in C (none of it is in `player.exe` or `core.wasm`: it is all under `NX_TRACE`):
+`harness.Nucleo` runs a `.nex` from Python with the core in the same process. Besides `carga`, `teclas`, `corre`, `pixeles`, `png`,
+`avisos` and `suelta` (unloads the library, so its copy can be deleted), and the module's `guarda_png(path, rgba)` (PNG without other
+libraries) and `rom48()` (the 48K ROM for the dev scripts, see above), it has a debugging side that runs entirely in C (none of it is in `player.exe` or `core.wasm`: it is all under `NX_TRACE`):
 
 | Method | What |
 |---|---|
@@ -77,12 +78,14 @@ Build the harness first (`python build.py harness`).
 | `puerto(p, mascara, dir)` | stop after an `IN` (1), an `OUT` (2) or both (3) to a matching port |
 | `para_en_halt_di()`, `para_en_aviso()` | stop on `HALT` with interrupts off (once), or when the core meets something it does not support |
 | `sin_ganchos()` | remove every breakpoint and watch |
+| `dentro()` | whether `hasta` left it in the middle of a frame (a stop after an instruction) or at the end of one |
 | `peek`, `phys`, `poke`, `poke_phys`, `registros(**cambios)`, `paginas()` | read and write memory (CPU view or 8K page) and registers; `poke` does not fire the watches |
-| `guarda()`, `carga_estado(bytes)` | the whole state, also in the middle of a frame (image and sound of that frame included) |
+| `guarda()`, `carga_estado(bytes)`, `ram_offset()` | the whole state, also in the middle of a frame (image and sound of that frame included); the 224 RAM pages start at `ram_offset()` inside it |
 | `huella()` | CRC-32 of the image, to compare pictures without writing PNG |
 | `bp_si(addr, que, op, valor, mem, veces, pagina)` | a PC breakpoint that stops only when a register (`a`...`l`, `bc`...`iy`) or the byte or word at `mem` compares true (`= != < > <= >=`, or `&` for bits in common), and only on the `veces`-th time; checked in C |
 | `historia(on)`, `historial(n)` | a ring of the last 65536 instructions: `(pc, page, interrupt, frame)`, oldest first; an interrupt entry carries the interrupted PC. Loading a state clears it |
 | `ram()`, `paletas()`, `sprites()`, `patrones()`, `copper()`, `recortes()`, `varios()` | one copy of the 224 RAM pages, the 8 palettes (9-bit colour, bit 15 the Layer 2 priority), sprite attributes and patterns, the copper program, the clip windows, and the copper state, ports and frame timing |
+| `paleta(p, i, valor)` | set one 9-bit colour (`RRRGGGBBB`) in one of the 8 palettes, to try a colour without rebuilding |
 | `capas(mascara)` | draw only some layers from the next frame on (1 ULA, 2 Layer 2, 4 sprites, 8 tilemap): to look at each one on its own |
 | `zonas(clases)`, `zona_pon(pagina, desde, n, clase)`, `vigila_zonas(on)`, `zona_info()` | a class for each byte of the 224 pages (0 nothing, 1 game code, 2 port code, 3 fixed table) and a guard that stops (`motivo` `zona`) on a write the classes rule out: game code written by the port or by the stack, port code written by anything but port code or by the stack, any table. Writes that leave the byte as it was and writes through the Layer 2 window of port `$123B` do not count. `zona_info()` says page, offset, class, the writer's class, whether it was the stack, SP and the writer's page; `zona_pon` silences a range |
 | `paleta_quien(on)`, `paleta_quienes()` | for each palette entry, up to 4 writers: the instruction (PC and page), the word on top of the stack (the likely return of the routine that called it) and how many times |

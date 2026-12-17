@@ -45,8 +45,8 @@ ZONAS = {0: "nada", 1: "juego", 2: "port", 3: "tabla"}
 
 @dataclass
 class Parada:
-    """Why and where Nucleo.hasta() stopped. Por que y donde paro: pc es el de la instruccion que lo hizo (en "pc", la siguiente que se
-    va a ejecutar); dir es la direccion, el puerto o el registro del aviso; valor, lo escrito (-1 en un IN)."""
+    """Why and where Nucleo.hasta() stopped: pc is the instruction that did it (for motivo "pc", the next one to run); dir is the
+    address, the port or the register of the warning; valor, the value written (-1 for an IN)."""
     motivo: str
     pc: int
     dir: int
@@ -79,11 +79,11 @@ class Nucleo:
             raise SystemExit(f"{path}: cannot load it ({e})")
 
     def avisos(self) -> list[tuple]:
-        """Lo que ha pedido el juego y el nucleo no sabe hacer: (que, registro, valor, veces, PC, fotograma)."""
+        """What the game asked for and the core cannot do: (what, register, value, times, PC, frame)."""
         return [(q, *map(int, resto)) for q, *resto in (x.split("|") for x in self.d.t_avisos().decode().splitlines())]
 
     def suelta(self) -> None:
-        """Cierra la biblioteca (para poder borrar la copia)."""
+        """Unloads the library (so the copy of it can be deleted)."""
         if sys.platform == "win32":
             k = C.windll.kernel32
             k.FreeLibrary.argtypes = [C.c_void_p]
@@ -93,7 +93,7 @@ class Nucleo:
         self.cpu = self.d = None
 
     def paleta(self, paleta: int, indice: int, valor: int) -> None:
-        """Color de 9 bits (RRRGGGBBB) en una de las 8 paletas."""
+        """Sets a 9-bit colour (RRRGGGBBB) in one of the 8 palettes."""
         self.d.t_pal(paleta, indice, valor)
 
     def teclas(self, texto: str = "") -> None:
@@ -114,10 +114,9 @@ class Nucleo:
     def png(self, path, escala: int = 1) -> None:
         guarda_png(path, self.pixeles())
 
-    # --- depurar (todo corre en C; ver docs/development.md) ---
+    # --- debugging (all of it runs in C; see docs/development.md) ---
     def modo(self, dibuja: bool = True, suena: bool = True) -> None:
-        """Without drawing or sound it runs many times faster and the game evolves the same; it applies from the next frame.
-        Sin dibujar ni sonar va muchas veces mas deprisa y el juego evoluciona igual; vale desde el fotograma siguiente."""
+        """Without drawing or sound it runs many times faster and the game evolves the same; it applies from the next frame."""
         self.d.t_modo(int(dibuja), int(suena))
 
     def hasta(self, fotogramas: int) -> Parada | None:
@@ -170,6 +169,7 @@ class Nucleo:
         return list(C.string_at(self.d.t_mmu(), 8))
 
     def ram_offset(self) -> int:
+        """Where the 224 RAM pages start inside a state from guarda()."""
         return self.d.nx_state_size() - 224 * 8192
 
     def poke(self, dir: int, datos: bytes | int) -> None:
@@ -298,6 +298,7 @@ class Nucleo:
 
 
 def guarda_png(path, rgba: bytes, w: int = W, h: int = H) -> None:
+    """Writes RGBA pixels (as pixeles() gives them) to a PNG, with no other library."""
     filas = b"".join(b"\0" + rgba[y * w * 4:(y + 1) * w * 4] for y in range(h))
     trozo = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
