@@ -216,6 +216,7 @@ for (const b of document.querySelectorAll("#tacto button")) {
   b.onpointerup = b.onpointercancel = () => dir[i] = 0;
 }
 $("uno").textContent = JUEGO.botones[0];
+if (JUEGO.mando[5] === 0xFF) { document.querySelector('#tacto [data-d="5"]').hidden = true; $("uno").style.gridRow = "1 / span 3"; }
 if (dosBotones) { $("dos").hidden = false; $("dos").textContent = JUEGO.botones[1]; $("uno").style.gridRow = "3"; }
 $("modo").textContent = JUEGO.modo; $("modo").hidden = !JUEGO.modo;
 $("modo").onclick = () => { if (anda) { pulsadas.set("Tab", 1); setTimeout(() => pulsadas.delete("Tab"), 120); } };
