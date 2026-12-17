@@ -6,6 +6,9 @@ uint8_t nx_rom[16384];
 #ifdef NX_TRACE
 uint8_t nx_rom_exec[16384], nx_rom_read[16384];
 void (*nx_on_instr)(void);
+uint8_t nx_ganchos, nx_modo = 3, nx_dibuja = 1, nx_suena = 1;
+uint16_t nx_pc0;
+NxBucle nx_bucle;
 #endif
 
 #if defined(__wasm__)
@@ -24,6 +27,9 @@ static int32_t l2_window(uint16_t a) {
 }
 uint8_t nx_rd(uint16_t a) {
     int pg = N.mmu[a >> 13];
+#ifdef NX_TRACE
+    if (nx_ganchos & NX_G_LEE) nx_vigila(3, a, 0);
+#endif
     if (N.l2port & 4) { int32_t o = l2_window(a); if (o >= 0) return N.ram[o]; }
     if (pg < NX_PAGES) return N.ram[(uint32_t)pg << 13 | (a & 8191)];
     if (pg == 0xFF && a < 0x4000) {
@@ -36,6 +42,9 @@ uint8_t nx_rd(uint16_t a) {
 }
 void nx_wr(uint16_t a, uint8_t v) {
     int pg = N.mmu[a >> 13];
+#ifdef NX_TRACE
+    if (nx_ganchos & NX_G_ESCRIBE) nx_vigila(2, a, v);
+#endif
     if (N.l2port & 1) { int32_t o = l2_window(a); if (o >= 0) { N.ram[o] = v; return; } }
     if (pg < NX_PAGES) N.ram[(uint32_t)pg << 13 | (a & 8191)] = v;
 }
@@ -233,6 +242,9 @@ static void dma_wr(uint8_t v) {
 
 /* --- puertos --- */
 uint8_t nx_in(uint16_t p) {
+#ifdef NX_TRACE
+    if (nx_ganchos & NX_G_PUERTO) nx_vigila(4, p, 0);
+#endif
     if (!(p & 1)) {
         uint8_t v = 0x1F, i;
         for (i = 0; i < 8; i++) if (!(p >> (8 + i) & 1)) v &= ~N.keys[i];
@@ -253,6 +265,9 @@ uint8_t nx_in(uint16_t p) {
     return 0xFF;
 }
 void nx_out(uint16_t p, uint8_t v) {
+#ifdef NX_TRACE
+    if (nx_ganchos & NX_G_PUERTO) nx_vigila(5, p, v);
+#endif
     if (!(p & 1)) {
         if ((v & 7) != N.border) { nx_video_to(N.t); N.border = v & 7; }
         N.fe = v;
@@ -305,6 +320,9 @@ void nx_reset(void) {
     static const uint8_t mmu[8] = {0xFF, 0xFF, 10, 11, 4, 5, 0, 1};
     int i, p;
     zero(&N, sizeof N);
+#ifdef NX_TRACE
+    zero(&nx_bucle, sizeof nx_bucle);
+#endif
     for (i = 0; i < 8; i++) N.mmu[i] = mmu[i];
     for (p = 0; p < 8; p++) for (i = 0; i < 256; i++) {
         int c = (p & 3) == 0 ? ula[i & 15] : i;
@@ -345,39 +363,65 @@ uint8_t *nx_state(void) { return (uint8_t *)&N; }
 uint32_t nx_state_size(void) { return sizeof N; }
 double nx_fps(void) { return 28e6 / N.frame_cyc; }
 
+/* Con NX_TRACE el fotograma se puede parar tras cualquier instruccion (nx_frame_hasta) y seguir despues: lo que el bucle lleva de un
+   tramo al siguiente va en nx_bucle en vez de en variables locales. Es el mismo codigo: B(x) es la variable local sin NX_TRACE. */
+#ifdef NX_TRACE
+#define B(x) nx_bucle.x
+void nx_frame(void) { uint8_t g = nx_ganchos; nx_ganchos = 0; nx_frame_hasta(); nx_ganchos = g; }
+int nx_frame_hasta(void) {
+    if (!nx_bucle.dentro) {
+    nx_bucle.line = 1152; nx_bucle.done = nx_bucle.cop_done = 0; nx_bucle.dentro = 1;
+    nx_dibuja = nx_modo & 1; nx_suena = nx_modo >> 1 & 1;
+#else
+#define B(x) x
 void nx_frame(void) {
     int32_t line = 1152, cop0;          /* 1152: la linea ya ha recorrido sus 320 pixeles visibles */
     int done = 0, cop_done = 0;
+#endif
     timing();
-    cop0 = (N.lines - 248) * N.line_cyc;
+    B(cop0) = (N.lines - 248) * N.line_cyc;
     nx_video_frame(); nx_audio_frame();
     N.frame++;
     N.im2_pend = 1;
+#ifdef NX_TRACE
+    }
+#endif
     while (N.t < N.frame_cyc) {
-        int32_t stop = line < N.frame_cyc ? line : N.frame_cyc;
+        int32_t stop = B(line) < N.frame_cyc ? B(line) : N.frame_cyc;
         while (N.t < stop) {
             if (N.cpu.halted && !N.cop_mode && N.t > 32 * 8) {      /* atajo: CPU parada hasta la linea siguiente */
                 int32_t n = (stop - N.t + 4 * N.mult - 1) / (4 * N.mult);
                 N.t += n * 4 * N.mult; N.cpu.r = (uint8_t)(N.cpu.r + n);
                 break;
             }
+#ifdef NX_TRACE
+            nx_pc0 = N.cpu.pc;
+#endif
             nx_step();
             if (N.cop_mode) {
-                if (N.cop_mode == 3 && !cop_done && N.t >= cop0) { cop_done = 1; N.cop_pc = 0; N.cop_t = cop0; }
+                if (N.cop_mode == 3 && !B(cop_done) && N.t >= B(cop0)) { B(cop_done) = 1; N.cop_pc = 0; N.cop_t = B(cop0); }
                 copper_to(N.t);
             }
             if (N.nr[0xC0] & 1) {       /* IM 2 de la Next: la peticion espera al EI */
                 if (N.im2_pend && nx_interrupt((uint8_t)((N.nr[0xC0] & 0xE0) | 11 << 1))) N.im2_pend = 0;
-            } else if (!done) {         /* pulso de 32 estados T: si la CPU esta en DI, se pierde */
-                if (N.t >= 32 * N.mult) done = 1;
-                else if (nx_interrupt(0xFF)) done = 1;
+            } else if (!B(done)) {      /* pulso de 32 estados T: si la CPU esta en DI, se pierde */
+                if (N.t >= 32 * N.mult) B(done) = 1;
+                else if (nx_interrupt(0xFF)) B(done) = 1;
             }
+#ifdef NX_TRACE
+            if (nx_ganchos) { int m = nx_parada(); if (m) return m; }
+#endif
         }
-        while (line <= N.t) line += N.line_cyc;
+        while (B(line) <= N.t) B(line) += N.line_cyc;
         nx_video_to(N.t);
     }
     nx_video_to(N.frame_cyc + 4096);
     nx_audio_to(N.frame_cyc);
     N.t -= N.frame_cyc; N.au_t -= N.frame_cyc; N.au_beep_t -= N.frame_cyc;
     if (N.cop_t != NUNCA) N.cop_t -= N.frame_cyc;
+#ifdef NX_TRACE
+    nx_bucle.dentro = 0;
+    return 0;
+#endif
 }
+#undef B

@@ -191,6 +191,9 @@ void nx_video_to(int32_t t) {
     int ppl = N.line_cyc >> 2, p = (t >> 2) + 32, r = p / ppl, x = p % ppl;
     if (x > NX_W) x = NX_W;
     if (r >= N.lines) { r = N.lines; x = 0; }
+#ifdef NX_TRACE
+    if (!nx_dibuja) return;             /* sin dibujar: para correr deprisa (t_modo) */
+#endif
     while (N.row < r) { if (N.row_x < NX_W) span(N.row, N.row_x, NX_W); N.row++; N.row_x = 0; }
     if (N.row < N.lines && N.row_x < x) { span(N.row, N.row_x, x); N.row_x = x; }
 }

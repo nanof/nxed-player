@@ -72,6 +72,22 @@ extern uint8_t nx_rom[16384];
 extern uint8_t nx_rom_exec[16384], nx_rom_read[16384];
 extern void (*nx_on_instr)(void);
 void nx_warn(const char *what, int r, int v);       /* r = registro, puerto u orden; v = valor */
+/* Ganchos para depurar (harness.c): con nx_ganchos a 0 el nucleo no mira nada mas. */
+#define NX_G_PC 1               /* breakpoints de PC */
+#define NX_G_ESCRIBE 2          /* vigilancia de escritura en memoria */
+#define NX_G_LEE 4              /* vigilancia de lectura */
+#define NX_G_PUERTO 8           /* IN y OUT a un puerto */
+#define NX_G_HALT 16            /* HALT con las interrupciones desactivadas */
+#define NX_G_AVISO 32           /* un aviso nuevo de nx_warn */
+extern uint8_t nx_ganchos;
+extern uint8_t nx_modo, nx_dibuja, nx_suena;       /* nx_modo (bit 0 dibuja, bit 1 suena) pasa a los otros dos al empezar cada fotograma */
+extern uint16_t nx_pc0;                             /* PC de la instruccion en curso */
+typedef struct { int32_t line, cop0, done, cop_done, dentro; } NxBucle;
+extern NxBucle nx_bucle;                            /* lo que nx_frame lleva de un tramo al siguiente: se puede parar y seguir */
+int  nx_frame_hasta(void);                          /* sigue el fotograma: 0 = acabado; si no, el motivo de la parada */
+void nx_vigila(int motivo, uint16_t a, uint8_t v);  /* harness.c: 2 escritura, 3 lectura, 4 IN, 5 OUT */
+int  nx_parada(void);                               /* harness.c: tras cada instruccion, si hay ganchos; motivo o 0 */
+void nx_audio_pon(int n);                           /* cuantas muestras hay en nx_audio() (para cargar un estado) */
 #else
 #define nx_warn(what, r, v) ((void)0)
 #endif

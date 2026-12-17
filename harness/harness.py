@@ -5,6 +5,7 @@ El nucleo desde Python. NX_DLL cambia el nombre del fichero (dev/rom_compare.py 
 import ctypes as C
 import os
 import struct
+from dataclasses import dataclass
 import sys
 import zlib
 from pathlib import Path
@@ -38,11 +39,27 @@ def ruta_harness() -> Path:
     return AQUI.parent / "build" / os.environ.get("NX_DLL", NOMBRE)
 
 
+MOTIVOS = {1: "pc", 2: "escritura", 3: "lectura", 4: "puerto", 5: "halt_di", 6: "aviso"}
+
+
+@dataclass
+class Parada:
+    """Why and where Nucleo.hasta() stopped. Por que y donde paro: pc es el de la instruccion que lo hizo (en "pc", la siguiente que se
+    va a ejecutar); dir es la direccion, el puerto o el registro del aviso; valor, lo escrito (-1 en un IN)."""
+    motivo: str
+    pc: int
+    dir: int
+    valor: int
+    fotograma: int
+    t: int
+
+
 class Nucleo:
     def __init__(self, rom: bytes | None = None):
         self.d = d = C.CDLL(str(ruta_harness()))
         for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr"):
             getattr(d, n).restype = C.c_void_p
+        d.t_huella.restype = d.t_estado_tam.restype = d.nx_state_size.restype = C.c_uint32
         d.t_avisos.restype = C.c_char_p
         d.t_cpu.restype = C.POINTER(Cpu)
         d.t_peek.restype = d.t_phys.restype = C.c_uint8
@@ -95,6 +112,90 @@ class Nucleo:
 
     def png(self, path, escala: int = 1) -> None:
         guarda_png(path, self.pixeles())
+
+    # --- depurar (todo corre en C; ver docs/development.md) ---
+    def modo(self, dibuja: bool = True, suena: bool = True) -> None:
+        """Without drawing or sound it runs many times faster and the game evolves the same; it applies from the next frame.
+        Sin dibujar ni sonar va muchas veces mas deprisa y el juego evoluciona igual; vale desde el fotograma siguiente."""
+        self.d.t_modo(int(dibuja), int(suena))
+
+    def hasta(self, fotogramas: int) -> Parada | None:
+        """Runs until `fotogramas` frames end or something armed fires (None: they ended). It can stop in the middle of a frame;
+        the next call goes on from there, and that frame counts when it ends."""
+        m = self.d.t_corre(fotogramas)
+        self.n += self.d.t_hechos()
+        if not m:
+            return None
+        r = (C.c_int * 6)()
+        self.d.t_motivo(r)
+        return Parada(MOTIVOS[r[0]], r[1], r[2], r[3], r[4], r[5])
+
+    def dentro(self) -> bool:
+        """True if it is stopped in the middle of a frame."""
+        return bool(self.d.t_dentro())
+
+    def bp_pc(self, dir: int, pagina: int | None = None, on: bool = True) -> None:
+        """Stop before running the instruction at `dir` (only if 8K page `pagina` is mapped there, when given)."""
+        self.d.t_pc(dir, -1 if pagina is None else pagina, int(on))
+
+    def vigila(self, dir: int, escribe: bool = True, on: bool = True) -> None:
+        """Stop after the instruction that writes (or reads, also as code) the byte at `dir`."""
+        (self.d.t_escribe if escribe else self.d.t_lee_bp)(dir, int(on))
+
+    def puerto(self, p: int, mascara: int = 0xFFFF, dir: int = 3) -> None:
+        """Stop after an IN (dir 1), an OUT (2) or both (3) to a port that matches `p` under `mascara`; dir 0 removes it."""
+        self.d.t_puerto(p, mascara, dir)
+
+    def para_en_halt_di(self, on: bool = True) -> None:
+        self.d.t_halt_di(int(on))
+
+    def para_en_aviso(self, on: bool = True) -> None:
+        """Stop when the core meets something it does not support (a new line in avisos())."""
+        self.d.t_para_aviso(int(on))
+
+    def sin_ganchos(self) -> None:
+        """Removes every breakpoint and watch."""
+        self.d.t_sin_ganchos()
+
+    def peek(self, dir: int, n: int = 1) -> bytes:
+        return bytes(self.d.t_peek((dir + i) & 0xFFFF) for i in range(n))
+
+    def phys(self, pagina: int, dir: int, n: int = 1) -> bytes:
+        """RAM by 8K page, whatever is mapped."""
+        return C.string_at(self.d.nx_state() + self.ram_offset() + pagina * 8192 + (dir & 8191), n)
+
+    def ram_offset(self) -> int:
+        return self.d.nx_state_size() - 224 * 8192
+
+    def poke(self, dir: int, datos: bytes | int) -> None:
+        """Writes as the CPU would (without firing the watches)."""
+        for i, v in enumerate(bytes([datos]) if isinstance(datos, int) else datos):
+            self.d.t_poke((dir + i) & 0xFFFF, v)
+
+    def poke_phys(self, pagina: int, dir: int, datos: bytes | int) -> None:
+        for i, v in enumerate(bytes([datos]) if isinstance(datos, int) else datos):
+            self.d.t_poke_phys(pagina + (dir + i) // 8192, (dir + i) & 8191, v)
+
+    def registros(self, **cambios) -> dict:
+        """The CPU registers as a dict; with arguments (pc=0x8000, a=1...) it changes them first."""
+        for k, v in cambios.items():
+            setattr(self.cpu, k, v)
+        return {k: getattr(self.cpu, k) for k, _ in Cpu._fields_}
+
+    def guarda(self) -> bytes:
+        """The whole state, also in the middle of a frame (image and sound of the current frame included)."""
+        b = C.create_string_buffer(self.d.t_estado_tam())
+        self.d.t_guarda(b)
+        return b.raw
+
+    def carga_estado(self, datos: bytes) -> None:
+        if len(datos) != self.d.t_estado_tam():
+            raise ValueError("state of another core build")
+        self.d.t_carga(datos)
+
+    def huella(self) -> int:
+        """CRC-32 of the last image: to compare pictures without writing PNG."""
+        return self.d.t_huella()
 
 
 def guarda_png(path, rgba: bytes, w: int = W, h: int = H) -> None:

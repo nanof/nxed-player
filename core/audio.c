@@ -85,6 +85,13 @@ void nx_beeper(int lvl) {
 static int16_t clamp(float v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
 
 void nx_audio_to(int32_t t) {
+#ifdef NX_TRACE
+    if (!nx_suena) {                    /* sin sonido (t_modo): el reloj del sonido avanza igual, sin generar nada */
+        if (t > N.au_t) N.au_t += (t - N.au_t) / TICK * TICK;
+        N.au_beep_acc = 0; N.au_beep_t = N.au_t;
+        return;
+    }
+#endif
     while (N.au_t + TICK <= t) {
         int k, n = N.nr[8] & 2 ? 3 : 1, c[3], l = 0, r = 0, h; float b;
         N.au_t += TICK;
@@ -116,3 +123,6 @@ void nx_audio_to(int32_t t) {
 }
 
 void nx_audio_frame(void) { count = 0; }
+#ifdef NX_TRACE
+void nx_audio_pon(int n) { count = n; }
+#endif

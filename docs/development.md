@@ -63,6 +63,29 @@ Build the harness first (`python build.py harness`).
 | `rom_timing.py` | every routine of `rom.asm` against the 48K one: screen, tones and time taken (48K ROM) |
 | `rom_compare.py game.nex folder 100 300 [KEY@from-to ...]` | the same game with the player's ROM and with the 48K one, picture by picture (48K ROM) |
 
+## Debugging a game with the harness
+
+`harness.Nucleo` runs a `.nex` from Python with the core in the same process. Besides `carga`, `teclas`, `corre`, `pixeles`, `png` and
+`avisos`, it has a debugging side that runs entirely in C (none of it is in `player.exe` or `core.wasm`: it is all under `NX_TRACE`):
+
+| Method | What |
+|---|---|
+| `modo(dibuja, suena)` | without drawing or sound it runs 5-10 times faster and the game evolves the same; it applies from the next frame. Draw just the last frame to look at it |
+| `hasta(frames)` | runs until those frames end (returns `None`) or something armed fires (returns a `Parada`: `motivo`, `pc`, `dir`, `valor`, `fotograma`, `t`). It stops after a whole instruction, also in the middle of a frame, and the next call goes on from there |
+| `bp_pc(addr, pagina=None)` | stop before running the instruction at `addr`; with `pagina`, only when that 8K page is mapped there. Never fires while the CPU is halted |
+| `vigila(addr, escribe=True)` | stop after the instruction that writes (or reads, also as an opcode) that byte; `pc` is that instruction |
+| `puerto(p, mascara, dir)` | stop after an `IN` (1), an `OUT` (2) or both (3) to a matching port |
+| `para_en_halt_di()`, `para_en_aviso()` | stop on `HALT` with interrupts off (once), or when the core meets something it does not support |
+| `sin_ganchos()` | remove every breakpoint and watch |
+| `peek`, `phys`, `poke`, `poke_phys`, `registros(**cambios)` | read and write memory (CPU view or 8K page) and registers; `poke` does not fire the watches |
+| `guarda()`, `carga_estado(bytes)` | the whole state, also in the middle of a frame (image and sound of that frame included) |
+| `huella()` | CRC-32 of the image, to compare pictures without writing PNG |
+
+The cost: with nothing armed the core checks one flag after each instruction (`nx_ganchos`), which does not show in the speed. The C side
+is in `harness/harness.c` (`t_corre`, `t_pc`, `t_escribe`, `t_lee_bp`, `t_puerto`, `t_motivo`, `t_guarda`, `t_carga`, `t_huella`...); in the core
+the hooks are a handful of `#ifdef NX_TRACE` lines in `next.c`, `video.c` and `audio.c`, and `nx_frame` keeps what it carries from one
+stretch to the next in `nx_bucle` so it can stop and go on. `tests/test_harness.py` shows each one on the demo.
+
 ## Releasing
 
 1. `python -m pytest tests` with everything built.
