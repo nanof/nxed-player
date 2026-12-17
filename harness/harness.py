@@ -57,7 +57,7 @@ class Parada:
 class Nucleo:
     def __init__(self, rom: bytes | None = None):
         self.d = d = C.CDLL(str(ruta_harness()))
-        for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr"):
+        for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr", "t_mmu"):
             getattr(d, n).restype = C.c_void_p
         d.t_huella.restype = d.t_estado_tam.restype = d.nx_state_size.restype = C.c_uint32
         d.t_avisos.restype = C.c_char_p
@@ -163,6 +163,10 @@ class Nucleo:
     def phys(self, pagina: int, dir: int, n: int = 1) -> bytes:
         """RAM by 8K page, whatever is mapped; `dir` can go past the page (the pages are consecutive)."""
         return C.string_at(self.d.nx_state() + self.ram_offset() + pagina * 8192 + dir, n)
+
+    def paginas(self) -> list[int]:
+        """The 8K page mapped in each of the 8 slots (255 = ROM)."""
+        return list(C.string_at(self.d.t_mmu(), 8))
 
     def ram_offset(self) -> int:
         return self.d.nx_state_size() - 224 * 8192

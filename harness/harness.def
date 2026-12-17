@@ -24,6 +24,7 @@ t_phys
 t_rom_exec
 t_rom_read
 t_nr
+t_mmu
 t_pal
 t_ay
 t_mira

@@ -77,7 +77,7 @@ Build the harness first (`python build.py harness`).
 | `puerto(p, mascara, dir)` | stop after an `IN` (1), an `OUT` (2) or both (3) to a matching port |
 | `para_en_halt_di()`, `para_en_aviso()` | stop on `HALT` with interrupts off (once), or when the core meets something it does not support |
 | `sin_ganchos()` | remove every breakpoint and watch |
-| `peek`, `phys`, `poke`, `poke_phys`, `registros(**cambios)` | read and write memory (CPU view or 8K page) and registers; `poke` does not fire the watches |
+| `peek`, `phys`, `poke`, `poke_phys`, `registros(**cambios)`, `paginas()` | read and write memory (CPU view or 8K page) and registers; `poke` does not fire the watches |
 | `guarda()`, `carga_estado(bytes)` | the whole state, also in the middle of a frame (image and sound of that frame included) |
 | `huella()` | CRC-32 of the image, to compare pictures without writing PNG |
 

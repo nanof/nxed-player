@@ -32,6 +32,7 @@ uint8_t t_phys(int pag, int a) { return N.ram[pag * 8192 + a]; }
 uint8_t *t_rom_exec(void) { return nx_rom_exec; }
 uint8_t *t_rom_read(void) { return nx_rom_read; }
 uint8_t *t_nr(void) { return N.nr; }
+uint8_t *t_mmu(void) { return N.mmu; }      /* pagina de 8K de cada slot; 255 = ROM */
 int t_ay(int k, int r) { return N.ay[k].reg[r]; }
 void t_pal(int p, int i, int v) { N.pal[p][i] = (uint16_t)v; }
 /* primera direccion desde la que se salta a la ROM: parejas (destino, origen) */
