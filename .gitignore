@@ -1,0 +1,8 @@
+build/
+dist/
+__pycache__/
+.pytest_cache/
+example/*.nex
+example/*.exe
+example/*.html
+example/*.zip

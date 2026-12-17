@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>@TITULO@</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+body { display: flex; flex-direction: column; }
+#marco { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; }
+canvas { image-rendering: pixelated; display: block; }
+#inicio { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #000b; cursor: pointer; text-align: center; padding: 16px; border: 0; color: inherit; font: inherit; }
+#inicio b { font-size: 28px; color: #fff; }
+#inicio[hidden] { display: none; }
+#aviso { position: absolute; top: 10px; left: 0; right: 0; text-align: center; color: #fff; text-shadow: 0 0 4px #000, 0 0 4px #000; pointer-events: none; }
+#barra { display: flex; gap: 6px; justify-content: center; padding: 6px; flex-wrap: wrap; }
+#barra button, #tacto button { background: #222; color: #ddd; border: 1px solid #494949; border-radius: 4px; padding: 6px 12px; font: inherit; }
+#barra button:hover { background: #333; }
+button:focus-visible { outline: 2px solid #00dbff; }
+#tacto { display: none; justify-content: space-between; gap: 12px; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
+#tacto div { display: grid; gap: 8px; grid-template-columns: repeat(3, min(60px, 13vw)); grid-auto-rows: 52px; }
+#tacto button { padding: 0; font-size: 20px; }
+#tacto .ancho { grid-column: span 3; }
+@media (pointer: coarse) { #tacto { display: flex; } }
+#oferta { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 4px 8px 0; padding: 8px 12px; border: 1px solid #ffc828; border-radius: 4px; background: #1a1400; color: #ffe9a8; text-align: center; }
+#oferta[hidden] { display: none; }
+#oferta a, #descarga { background: #ffc828; color: #000; border: 0; border-radius: 4px; padding: 6px 12px; font: inherit; font-weight: 600; text-decoration: none; }
+#oferta button { background: none; color: #ffe9a8; border: 0; font: inherit; font-size: 18px; padding: 0 4px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="marco">
+  <canvas id="c" width="320" height="256"></canvas>
+  <div id="aviso" role="status"></div>
+  <button id="inicio"><b>@TITULO@</b><span id="dice">Loading…</span><span id="ayuda"></span></button>
+</div>
+<div id="oferta" role="status" hidden>
+  <span id="oferta-texto"></span>
+  <a id="oferta-ir" target="_blank" rel="noopener">Download</a><button id="oferta-cierra" aria-label="Close">✕</button>
+</div>
+<div id="tacto">
+  <div>
+    <button data-d="2" style="grid-column:2" aria-label="Up">▲</button>
+    <button data-d="0" style="grid-column:1" aria-label="Left">◀</button><button data-d="1" style="grid-column:3" aria-label="Right">▶</button>
+    <button data-d="3" style="grid-column:2" aria-label="Down">▼</button>
+  </div>
+  <div><button class="ancho" data-d="5" style="grid-row:1">START</button><button class="ancho" data-d="6" id="dos" style="grid-row:2" hidden></button><button class="ancho" data-d="4" id="uno" style="grid-row:2 / span 2"></button></div>
+</div>
+<div id="barra">
+  <button id="modo" title="Symbol Shift (Tab or Ctrl)"></button>
+  <button id="guarda">Save</button><button id="carga">Load</button><button id="reinicia">Restart</button>
+  <a id="descarga" target="_blank" rel="noopener" hidden>Download</a>
+  <button id="sonido">Sound: on</button><button id="pantalla">Full screen</button>
+</div>
+<script type="text/plain" id="d-wasm">@WASM@</script>
+<script type="text/plain" id="d-rom">@ROM@</script>
+<script type="text/plain" id="d-nex">@NEX@</script>
+<script>
+"use strict";
+const JUEGO = @JUEGO@, ITCH = @ITCH@, W = 320, H = 256, RITMO = 48000, $ = id => document.getElementById(id);
+const FILAS = ["ShiftLeft KeyZ KeyX KeyC KeyV", "KeyA KeyS KeyD KeyF KeyG", "KeyQ KeyW KeyE KeyR KeyT", "Digit1 Digit2 Digit3 Digit4 Digit5",
+  "Digit0 Digit9 Digit8 Digit7 Digit6", "KeyP KeyO KeyI KeyU KeyY", "Enter KeyL KeyK KeyJ KeyH", "Space ControlLeft KeyM KeyN KeyB"];
+const TECLAS = {};
+FILAS.forEach((f, r) => f.split(" ").forEach((k, b) => TECLAS[k] = [r << 4 | b]));
+Object.assign(TECLAS, {ShiftRight: [0], ControlRight: [0x71], Tab: [0x71], NumpadEnter: [0x60], Backspace: [0, 0x40]});
+const FLECHAS = {ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3}, KEMPSTON = [2, 1, 8, 4, 16, 0, 0];
+
+let X, mem, dirNex, dirRom, largo, estado0, ctx, gan, listo = false, anda = false, proximo = 0, callado = false;
+const pulsadas = new Map(), latentes = new Set();      // latentes: pulsadas desde el ultimo fotograma, para no perder toques cortos
+const dir = [0, 0, 0, 0, 0, 0, 0], dirLat = [0, 0, 0, 0, 0, 0, 0], dosBotones = JUEGO.mando[6] !== 0xFF;
+let inicioDesde = -1, jugados = 0;              // fotogramas jugados: el aviso de descarga sale a los ITCH.minutos
+const lienzo = $("c"), g = lienzo.getContext("2d", {alpha: false}), imagen = g.createImageData(W, H);
+
+async function abre(id) {
+  const t = atob($(id).textContent.trim()), b = Uint8Array.from(t, c => c.charCodeAt(0));
+  $(id).remove();
+  return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+}
+function dice(t) { $("aviso").textContent = t; clearTimeout(dice.t); dice.t = setTimeout(() => $("aviso").textContent = "", 1500); }
+
+async function prepara() {
+  const [w, rom, nex] = await Promise.all(["d-wasm", "d-rom", "d-nex"].map(abre));
+  X = (await WebAssembly.instantiate(w)).instance.exports; mem = X.memory;
+  dirRom = mem.buffer.byteLength; dirNex = dirRom + rom.length; largo = nex.length;
+  mem.grow(Math.ceil((rom.length + nex.length) / 65536));
+  new Uint8Array(mem.buffer, dirRom, rom.length).set(rom); new Uint8Array(mem.buffer, dirNex, nex.length).set(nex);
+  if (!arranca()) throw new Error("bad game file");
+  listo = true;
+  $("dice").textContent = "Click, tap or press Enter to play";
+  $("ayuda").textContent = JUEGO.controles;
+}
+function arranca() { X.nx_set_rom(dirRom); return X.nx_load(dirNex, largo) === 0; }
+
+function tecla(rb) { if (rb !== 0xFF) X.nx_key(rb >> 4, rb & 15, 1); }
+function entradas() {
+  X.nx_keys_clear();
+  for (const k of new Set([...pulsadas.keys(), ...latentes])) if (TECLAS[k]) TECLAS[k].forEach(tecla);
+  latentes.clear();
+  const d = dir.map((v, i) => v || dirLat[i]);
+  dirLat.fill(0);
+  for (const k in FLECHAS) if (pulsadas.has(k)) d[FLECHAS[k]] = 1;
+  const m = navigator.getGamepads && [...navigator.getGamepads()].find(p => p);
+  if (m) {
+    const b = i => m.buttons[i] && m.buttons[i].pressed;
+    if (b(14) || m.axes[0] < -.4) d[0] = 1;
+    if (b(15) || m.axes[0] > .4) d[1] = 1;
+    if (b(12) || m.axes[1] < -.5) d[2] = 1;
+    if (b(13) || m.axes[1] > .5) d[3] = 1;
+    if (b(0)) d[4] = 1;
+    if (b(1) || b(2)) d[dosBotones ? 6 : 4] = 1;
+    if (b(9)) d[5] = 1;
+    if (b(3)) tecla(0x71);
+  }
+  let joy = 0;
+  const start = d[5] && JUEGO.mando[7] !== 0xFF;          // dos teclas de inicio: la segunda, doce fotogramas despues
+  if (start) d[5] = 0;
+  if (start && inicioDesde < 0) inicioDesde = 0;
+  if (inicioDesde >= 0) {
+    if (inicioDesde < 6) tecla(JUEGO.mando[5]);
+    if (inicioDesde >= 12) tecla(JUEGO.mando[7]);
+    if (inicioDesde < 17) inicioDesde++; else if (!start) inicioDesde = -1;
+  }
+  d.forEach((v, i) => { if (v) { tecla(JUEGO.mando[i]); joy |= KEMPSTON[i]; } });
+  X.nx_joy(joy);
+}
+
+// El sonido en cola marca el ritmo: cada fotograma es un trozo de audio programado justo detras del anterior
+function fotograma() {
+  entradas(); X.nx_frame();
+  if (ITCH && ++jugados === Math.round(ITCH.minutos * 3000)) ofrece();
+  const n = X.nx_audio_count(), s = new Int16Array(mem.buffer, X.nx_audio(), n * 2), b = ctx.createBuffer(2, n, RITMO);
+  const l = b.getChannelData(0), r = b.getChannelData(1);
+  for (let i = 0; i < n; i++) { l[i] = s[i * 2] / 32768; r[i] = s[i * 2 + 1] / 32768; }
+  const f = ctx.createBufferSource();
+  f.buffer = b; f.connect(gan); f.start(proximo); proximo += n / RITMO;
+}
+function bucle() {
+  if (!anda) return;
+  requestAnimationFrame(bucle);
+  if (ctx.state !== "running") return;
+  const t = ctx.currentTime;
+  if (proximo < t) proximo = t + .02;                 // se ha quedado sin sonido (pestana parada): sigue desde ahora
+  let hechos = 0;
+  while (proximo - t < .06 && hechos < 5) { fotograma(); hechos++; }
+  if (hechos) { imagen.data.set(new Uint8Array(mem.buffer, X.nx_pixels(), W * H * 4)); g.putImageData(imagen, 0, 0); }
+}
+async function empieza() {
+  if (!listo || anda) return;
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: RITMO, latencyHint: "interactive"});
+    gan = ctx.createGain(); gan.connect(ctx.destination); gan.gain.value = callado ? 0 : 1;
+  }
+  anda = true; $("inicio").hidden = true; proximo = 0;
+  bucle();
+  await ctx.resume();
+}
+function para() {
+  if (!anda) return;
+  anda = false; pulsadas.clear(); dir.fill(0); ctx.suspend();
+  $("dice").textContent = "Paused. Click, tap or press Enter to go on"; $("inicio").hidden = false;
+}
+
+// Partida guardada en el navegador
+function bd() {
+  return new Promise((si, no) => {
+    const p = indexedDB.open("nxed", 1);
+    p.onupgradeneeded = () => p.result.createObjectStore("partidas");
+    p.onsuccess = () => si(p.result); p.onerror = () => no(p.error);
+  });
+}
+async function almacen(modo, f) {
+  const b = await bd();
+  return new Promise((si, no) => { const p = f(b.transaction("partidas", modo).objectStore("partidas")); p.onsuccess = () => si(p.result); p.onerror = () => no(p.error); });
+}
+async function guarda() {
+  const datos = new Uint8Array(mem.buffer, X.nx_state(), X.nx_state_size()).slice();
+  try { await almacen("readwrite", s => s.put({crc: JUEGO.crc, datos}, JUEGO.id)); dice("Game saved"); } catch (e) { dice("Could not save"); }
+}
+async function carga() {
+  let p;
+  try { p = await almacen("readonly", s => s.get(JUEGO.id)); } catch (e) { /* sin almacen: como si no hubiera partida */ }
+  if (!p) return dice("No saved game");
+  if (p.crc !== JUEGO.crc || p.datos.length !== X.nx_state_size()) return dice("Saved with another version");
+  new Uint8Array(mem.buffer, X.nx_state(), p.datos.length).set(p.datos); dice("Game loaded");
+}
+
+// Version para itch.io: boton de descarga y, tras unos minutos de juego, un aviso que no para la partida ni tapa la pantalla
+function ofrece() { $("oferta").hidden = false; encaja(); }
+if (ITCH) {
+  $("oferta-texto").textContent = ITCH.texto;
+  $("oferta-ir").href = $("descarga").href = ITCH.url; $("descarga").hidden = false;
+  $("oferta-cierra").onclick = () => { $("oferta").hidden = true; encaja(); };
+  for (const b of [$("oferta-ir"), $("descarga"), $("oferta-cierra")]) b.addEventListener("click", () => b.blur());
+}
+
+function encaja() {
+  const r = $("marco").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / W, r.height * q / H);
+  const z = (e >= 2 ? Math.floor(e) : e) / q;          // a escala entera de pixeles de pantalla si cabe
+  lienzo.style.width = W * z + "px"; lienzo.style.height = H * z + "px";
+}
+addEventListener("resize", encaja); encaja();
+
+addEventListener("keydown", e => {
+  if (e.metaKey || e.altKey || /^F\d/.test(e.code)) return;
+  if (!anda) { if (e.code === "Enter" || e.code === "Space") { e.preventDefault(); empieza(); } return; }
+  if (TECLAS[e.code] || e.code in FLECHAS) { e.preventDefault(); if (!e.repeat) { pulsadas.set(e.code, 1); latentes.add(e.code); if (e.code in FLECHAS) dirLat[FLECHAS[e.code]] = 1; } }
+});
+addEventListener("keyup", e => pulsadas.delete(e.code));
+addEventListener("blur", para);
+document.addEventListener("visibilitychange", () => { if (document.hidden) para(); });
+$("inicio").onclick = empieza;
+for (const b of document.querySelectorAll("#barra button")) b.addEventListener("click", () => b.blur());     // que SPACE siga siendo del juego
+for (const b of document.querySelectorAll("#tacto button")) {
+  const i = +b.dataset.d;
+  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); dir[i] = dirLat[i] = 1; };
+  b.onpointerup = b.onpointercancel = () => dir[i] = 0;
+}
+$("uno").textContent = JUEGO.botones[0];
+if (dosBotones) { $("dos").hidden = false; $("dos").textContent = JUEGO.botones[1]; $("uno").style.gridRow = "3"; }
+$("modo").textContent = JUEGO.modo; $("modo").hidden = !JUEGO.modo;
+$("modo").onclick = () => { if (anda) { pulsadas.set("Tab", 1); setTimeout(() => pulsadas.delete("Tab"), 120); } };
+$("guarda").onclick = () => listo && guarda();
+$("carga").onclick = () => listo && carga();
+$("reinicia").onclick = () => { if (listo) arranca(); };
+$("sonido").onclick = () => { callado = !callado; $("sonido").textContent = "Sound: " + (callado ? "off" : "on"); if (gan) gan.gain.value = callado ? 0 : 1; };
+$("pantalla").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+if (!document.documentElement.requestFullscreen) $("pantalla").hidden = true;      // iPhone
+prepara().catch(e => { $("dice").textContent = "This browser cannot run the game (" + e.message + ")"; });
+</script>
+</body>
+</html>

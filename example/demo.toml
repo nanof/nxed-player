@@ -1,0 +1,18 @@
+# Settings for pack.py. Everything is optional; this file goes next to the .nex with the same name.
+
+[game]
+title = "NXED Player demo"      # window and page title
+id = "demo"                     # output names and saved-game slot (default: from the .nex name)
+
+[controls]                      # the Spectrum key that each direction and button presses (arrows, touch pad and gamepad)
+left = "O"
+right = "P"
+up = "Q"
+down = "A"
+fire = "SPACE"
+start = ""                      # START button: none here
+
+[labels]                        # texts in the browser page
+help = "Move: Q A O P, arrows or gamepad. Beep: SPACE"
+fire = "BEEP"                   # touch button
+toggle = ""                     # the Symbol Shift button: hidden, this demo does not use it

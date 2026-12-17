@@ -1,0 +1,57 @@
+# Builds the engine and the kit on Windows and runs the tests. Not tried yet: it only runs once the repository is on GitHub.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: sjasmplus
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo z00m128/sjasmplus --pattern "*win*.zip" --dir "$env:RUNNER_TEMP\sjasm"
+          Expand-Archive (Get-ChildItem "$env:RUNNER_TEMP\sjasm\*.zip")[0] "$env:RUNNER_TEMP\sjasm\x"
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\sjasm\x" -Recurse -Filter sjasmplus.exe)[0].FullName
+          "SJASMPLUS=$exe" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Build
+        run: python build.py
+
+      - name: Check that everything was built
+        shell: pwsh
+        run: foreach ($f in "player.exe", "core.wasm", "rom.bin", "harness.dll") { if (-not (Test-Path "build\$f")) { throw "missing build\$f" } }
+
+      - name: Tests
+        run: |
+          python -m pip install pytest
+          python -m pytest -q tests
+
+      - name: Demo
+        run: |
+          cd example
+          & $env:SJASMPLUS --nologo demo.asm
+          cd ..
+          python pack.py example/demo.nex --out build/demo
+        shell: pwsh
+
+      - name: Kit
+        run: python build.py kit
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nxed-player-kit
+          path: |
+            dist/*.zip
+            build/demo/
