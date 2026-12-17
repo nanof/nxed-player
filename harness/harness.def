@@ -59,4 +59,10 @@ t_copper
 t_recortes
 t_varios
 t_capas
+t_zonas
+t_zona_pon
+t_zona_info
+t_vigila_zonas
+t_paleta_quien
+t_paleta_quienes
 nx_on_instr DATA

@@ -7,6 +7,7 @@ uint8_t nx_rom[16384];
 uint8_t nx_rom_exec[16384], nx_rom_read[16384];
 void (*nx_on_instr)(void);
 void (*nx_on_int)(uint16_t pc);
+void (*nx_on_pal)(int pal, int idx);
 uint8_t nx_capas = 15;
 uint8_t nx_ganchos, nx_modo = 3, nx_dibuja = 1, nx_suena = 1;
 uint16_t nx_pc0;
@@ -61,6 +62,9 @@ static int pal_sel(void) { return N.nr[0x43] >> 4 & 7; }
 static void pal_set(uint16_t v) {
     nx_video_to(N.t);
     N.pal[pal_sel()][N.nr[0x40]] = v;
+#ifdef NX_TRACE
+    if (nx_on_pal) nx_on_pal(pal_sel(), N.nr[0x40]);
+#endif
     if (!(N.nr[0x43] & 0x80)) N.nr[0x40]++;
 }
 

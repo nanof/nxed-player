@@ -39,7 +39,8 @@ def ruta_harness() -> Path:
     return AQUI.parent / "build" / os.environ.get("NX_DLL", NOMBRE)
 
 
-MOTIVOS = {1: "pc", 2: "escritura", 3: "lectura", 4: "puerto", 5: "halt_di", 6: "aviso"}
+MOTIVOS = {1: "pc", 2: "escritura", 3: "lectura", 4: "puerto", 5: "halt_di", 6: "aviso", 9: "zona"}
+ZONAS = {0: "nada", 1: "juego", 2: "port", 3: "tabla"}
 
 
 @dataclass
@@ -57,7 +58,7 @@ class Parada:
 class Nucleo:
     def __init__(self, rom: bytes | None = None):
         self.d = d = C.CDLL(str(ruta_harness()))
-        for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr", "t_mmu", "t_ram", "t_paletas", "t_sprites", "t_patrones", "t_copper", "t_recortes"):
+        for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr", "t_mmu", "t_ram", "t_paletas", "t_sprites", "t_patrones", "t_copper", "t_recortes", "t_paleta_quienes"):
             getattr(d, n).restype = C.c_void_p
         d.t_huella.restype = d.t_estado_tam.restype = d.nx_state_size.restype = C.c_uint32
         d.t_avisos.restype = C.c_char_p
@@ -254,6 +255,42 @@ class Nucleo:
         r = (C.c_int * 11)()
         self.d.t_varios(r)
         return dict(zip("cop_modo cop_escribe cop_pc l2port p7ffd p1ffd borde lineas ciclos_linea fotograma mult".split(), r))
+
+    # --- guards: who writes where it should not, who writes each palette entry ---
+    def zonas(self, clases: bytes) -> None:
+        """One class per physical byte (224 x 8192): 0 not watched, 1 game code, 2 port code, 3 fixed table. With vigila_zonas(),
+        the run stops (motivo "zona") on a write to game code from port code or by the stack, to port code from the game or by the
+        stack, or to a fixed table at all. Self-modifying code (the game on its code, the port on its own) does not stop."""
+        if len(clases) != 224 * 8192:
+            raise ValueError("zonas: 224 x 8192 bytes")
+        self.d.t_zonas(clases)
+
+    def zona_pon(self, pagina: int, desde: int, n: int, clase: int = 0) -> None:
+        """Change the class of n bytes of an 8K page (0 to stop watching them, e.g. after reporting a write)."""
+        self.d.t_zona_pon(pagina, desde, n, clase)
+
+    def vigila_zonas(self, on: bool = True) -> None:
+        self.d.t_vigila_zonas(int(on))
+
+    def zona_info(self) -> dict:
+        """About the last "zona" stop: the page and offset written, its class, the writer's class, whether it was the stack."""
+        r = (C.c_int * 7)()
+        self.d.t_zona_info(r)
+        return {"pagina": r[0], "desde": r[1], "clase": ZONAS[r[2]], "quien": ZONAS[r[3]], "pila": bool(r[4]), "sp": r[5],
+                "pagina_pc": r[6]}
+
+    def paleta_quien(self, on: bool = True) -> None:
+        """Record who writes each palette entry (clears what was recorded)."""
+        self.d.t_paleta_quien(int(on))
+
+    def paleta_quienes(self) -> dict[tuple[int, int], list[tuple[int, int, int, int]]]:
+        """(palette 0-7, entry) -> up to 4 writers (pc, page, word on top of the stack, times): the word is the probable return
+        address of the CALL, to tell apart callers of a shared routine."""
+        raw, out = C.string_at(self.d.t_paleta_quienes(), 8 * 256 * 4 * 8), {}
+        for i, (pc, ret, pag, usado, veces) in enumerate(struct.iter_unpack("<HHBBH", raw)):
+            if usado:
+                out.setdefault((i // 1024, i // 4 % 256), []).append((pc, pag, ret, veces))
+        return out
 
     def capas(self, m: int = 15) -> None:
         """Layers drawn from now on: 1 ULA, 2 Layer 2, 4 sprites, 8 tilemap (15, all). The picture is made as the frame runs."""

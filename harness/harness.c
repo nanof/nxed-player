@@ -69,7 +69,7 @@ int t_saltos(uint16_t **p) { *p = saltos[0]; return nsaltos; }
 
 /* --- Depurar: correr deprisa, breakpoints, vigilancias, estado a mitad de fotograma ---
    t_corre(n) corre en C hasta que acaban n fotogramas o salta algo armado; la parada es siempre tras una instruccion entera y se
-   puede seguir desde ahi con otro t_corre. Motivos: 0 acabado, 1 PC, 2 escritura, 3 lectura, 4 puerto, 5 HALT con DI, 6 aviso nuevo. */
+   puede seguir desde ahi con otro t_corre. Motivos: 0 acabado, 1 PC, 2 escritura, 3 lectura, 4 puerto, 5 HALT con DI, 6 aviso nuevo, 9 zona (t_zona_info). */
 static uint8_t bp_pc[8192], bp_wr[8192], bp_rd[8192];          /* un bit por direccion */
 static uint16_t bp_pag[65536];                                  /* pagina de 8K que tiene que estar en el slot del PC; 0xFFFF = cualquiera */
 static int n_pc, n_wr, n_rd, n_pt, halt_di, aviso, halt_visto;
@@ -119,8 +119,52 @@ static int pon_bit(uint8_t *tb, int a, int on) {                /* devuelve cuan
     if (on) tb[a >> 3] |= (uint8_t)(1 << (a & 7)); else tb[a >> 3] &= (uint8_t)~(1 << (a & 7));
     return on - antes;
 }
+/* --- Zonas: una clase por byte fisico (las pone Python a partir del .sld). Con t_vigila_zonas(1), una escritura que no toca para
+   (motivo 9): en codigo del juego, desde codigo del port o por la pila; en codigo del port, desde el juego o por la pila; en una
+   tabla fija, siempre. El juego reescribiendo su propio codigo (automodificable) y el port el suyo no paran. --- */
+enum { Z_NADA, Z_JUEGO, Z_PORT, Z_TABLA };
+static uint8_t zona[224 * 8192];
+static int zonas_on;
+static struct { int pag, off, clase, quien, pila, sp, pag_pc; } zi;
+static int clase_de(uint16_t a) {
+    uint8_t p = N.mmu[a >> 13];
+    return p >= 224 ? Z_JUEGO : zona[p * 8192 + (a & 8191)];      /* la ROM cuenta como del juego */
+}
+static int mira_zona(uint16_t a) {
+    uint8_t p = N.mmu[a >> 13];
+    int c, w, pila;
+    if (p >= 224 || !(c = zona[p * 8192 + (a & 8191)])) return 0;
+    w = clase_de(nx_pc0); pila = (uint16_t)(a - N.cpu.sp) <= 1;
+    if (!(pila || c == Z_TABLA || (c == Z_JUEGO && w == Z_PORT) || (c == Z_PORT && w != Z_PORT))) return 0;
+    zi.pag = p; zi.off = a & 8191; zi.clase = c; zi.quien = w; zi.pila = pila; zi.sp = N.cpu.sp; zi.pag_pc = N.mmu[nx_pc0 >> 13];
+    return 1;
+}
+void t_zonas(const uint8_t *z) { memcpy(zona, z, sizeof zona); }
+void t_zona_pon(int pag, int off, int n, int clase) {
+    if (pag < 0 || pag >= 224 || off < 0) return;
+    if (off + n > 8192) n = 8192 - off;
+    if (n > 0) memset(zona + pag * 8192 + off, clase, (size_t)n);
+}
+void t_zona_info(int *r) { r[0] = zi.pag; r[1] = zi.off; r[2] = zi.clase; r[3] = zi.quien; r[4] = zi.pila; r[5] = zi.sp; r[6] = zi.pag_pc; }
+
+/* --- Paletas: quien escribe cada entrada. Hasta 4 escritores distintos por entrada: la instruccion (PC y pagina) y la palabra de
+   lo alto de la pila (la vuelta probable del CALL que la llamo, para distinguir a quien usa una rutina comun). --- */
+typedef struct { uint16_t pc, ret; uint8_t pag, usado; uint16_t veces; } Escritor;
+static Escritor pq[8][256][4];
+static void en_paleta(int pal, int idx) {
+    Escritor *e = pq[pal & 7][idx & 255];
+    uint16_t ret = (uint16_t)(lee_sin(N.cpu.sp) | lee_sin((uint16_t)(N.cpu.sp + 1)) << 8);   /* sin disparar las vigilancias */
+    int i;
+    for (i = 0; i < 4 && e[i].usado; i++)
+        if (e[i].pc == nx_pc0 && e[i].ret == ret && e[i].pag == N.mmu[nx_pc0 >> 13]) { e[i].veces++; return; }
+    if (i == 4) return;
+    e[i].pc = nx_pc0; e[i].ret = ret; e[i].pag = N.mmu[nx_pc0 >> 13]; e[i].usado = 1; e[i].veces = 1;
+}
+void t_paleta_quien(int on) { memset(pq, 0, sizeof pq); nx_on_pal = on ? en_paleta : 0; }
+uint8_t *t_paleta_quienes(void) { return (uint8_t *)pq; }          /* 8 x 256 x 4 x 8 bytes */
+
 static void ganchos(void) {
-    nx_ganchos = (uint8_t)((n_pc ? NX_G_PC : 0) | (n_wr ? NX_G_ESCRIBE : 0) | (n_rd ? NX_G_LEE : 0) | (n_pt ? NX_G_PUERTO : 0) |
+    nx_ganchos = (uint8_t)((n_pc ? NX_G_PC : 0) | (n_wr || zonas_on ? NX_G_ESCRIBE : 0) | (n_rd ? NX_G_LEE : 0) | (n_pt ? NX_G_PUERTO : 0) |
                            (halt_di ? NX_G_HALT : 0) | (aviso ? NX_G_AVISO : 0));
 }
 static void para(int motivo, int dir, int valor) {
@@ -130,6 +174,7 @@ static void para(int motivo, int dir, int valor) {
 void nx_vigila(int m, uint16_t a, uint8_t v) {
     int i;
     if (m == 2 && bit(bp_wr, a)) para(2, a, v);
+    else if (m == 2 && zonas_on && !pendiente && mira_zona(a)) para(9, a, v);    /* la primera de la instruccion */
     else if (m == 3 && bit(bp_rd, a)) para(3, a, 0);            /* tambien al leer el codigo de una instruccion */
     else if (m >= 4) for (i = 0; i < n_pt; i++) if ((a & pt[i].mascara) == pt[i].p && pt[i].dir & (m == 4 ? 1 : 2)) { para(4, a, m == 4 ? -1 : v); break; }
 }
@@ -183,6 +228,7 @@ void t_puerto(int p, int mascara, int dir) {                   /* dir 0 lo quita
     else if (i < 16) { pt[i].p = (uint16_t)(p & mascara); pt[i].mascara = (uint16_t)mascara; pt[i].dir = (uint8_t)dir; if (i == n_pt) n_pt++; }
     ganchos();
 }
+void t_vigila_zonas(int on) { zonas_on = on; ganchos(); }
 void t_halt_di(int on) { halt_di = on; halt_visto = 0; ganchos(); }
 void t_para_aviso(int on) { aviso = on; ganchos(); }
 void t_sin_ganchos(void) {

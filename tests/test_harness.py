@@ -221,3 +221,38 @@ def test_estado_de_la_next(demo):
     n.capas()
     n.hasta(1)
     assert len(set(n.pixeles()[i:i + 4] for i in range(0, 320 * 256 * 4, 4))) > 1
+
+
+def test_zonas(tmp_path):
+    # $8000: LD HL,$9000: LD (HL),1: LD SP,$9002: PUSH HL: LD A,$22: LD ($9010),A: JR $
+    codigo = bytes([0x21, 0x00, 0x90, 0x36, 0x01, 0x31, 0x02, 0x90, 0xE5, 0x3E, 0x22, 0x32, 0x10, 0x90])
+    (tmp_path / "z.nex").write_bytes(nex_sintetico(codigo))
+    clases = bytearray(224 * 8192)
+    clases[4 * 8192:4 * 8192 + 0x20] = b"\1" * 0x20         # $8000-$801F: codigo del juego (pagina 4)
+    clases[4 * 8192 + 0x1000:4 * 8192 + 0x1004] = b"\1" * 4  # $9000-$9003: tambien codigo del juego
+    clases[4 * 8192 + 0x1010] = 3                            # $9010: tabla fija
+    n = nuevo(tmp_path / "z.nex")
+    n.zonas(bytes(clases))
+    n.vigila_zonas()
+    p = n.hasta(5)                                           # LD (HL),1: el juego en su codigo, no para; PUSH HL, si
+    assert p.motivo == "zona" and p.pc == 0x8008 and p.dir == 0x9001
+    assert n.zona_info() == {"pagina": 4, "desde": 0x1001, "clase": "juego", "quien": "juego", "pila": True, "sp": 0x9001, "pagina_pc": 4}
+    n.zona_pon(4, 0x1000, 4, 0)
+    p = n.hasta(5)
+    assert p.motivo == "zona" and p.pc == 0x800B and p.dir == 0x9010 and p.valor == 0x22 and n.zona_info()["clase"] == "tabla"
+    assert n.hasta(5) is None
+    n.vigila_zonas(False)
+
+
+def test_quien_escribe_la_paleta(tmp_path):
+    # NEXTREG $43,$10: NEXTREG $40,5: LD A,$E0: NEXTREG $41,A: CALL $8020 ... $8020: NEXTREG $41,$1C: RET
+    codigo = bytes([0xED, 0x91, 0x43, 0x10, 0xED, 0x91, 0x40, 0x05, 0x3E, 0xE0, 0xED, 0x92, 0x41, 0xCD, 0x20, 0x80, 0x18, 0xFE])
+    codigo = codigo.ljust(0x20, b"\0") + bytes([0xED, 0x91, 0x41, 0x1C, 0xC9])
+    (tmp_path / "p.nex").write_bytes(nex_sintetico(codigo))
+    n = nuevo(tmp_path / "p.nex")
+    n.paleta_quien()
+    n.hasta(2)
+    q = n.paleta_quienes()
+    assert q[(1, 5)] == [(0x800A, 4, q[(1, 5)][0][2], 1)]    # Layer 2 (seleccion 1), entrada 5
+    assert q[(1, 6)][0][:3] == (0x8020, 4, 0x8010)            # la entrada siguiente, desde la rutina: vuelve a $8010
+    assert n.paletas()[1][6] >> 1 == 0x1C
