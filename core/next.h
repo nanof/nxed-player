@@ -67,31 +67,31 @@ typedef struct {
 extern Next N;
 extern uint8_t nx_rom[16384];
 
-/* Para las pruebas: que se ha ejecutado y leido de la ROM, y lo que el nucleo no sabe hacer (pruebas/revisa.py). */
+/* For the tests and the harness: what was run and read from the ROM, what the core cannot do, and the debugging hooks (harness.c). */
 #ifdef NX_TRACE
 extern uint8_t nx_rom_exec[16384], nx_rom_read[16384];
 extern void (*nx_on_instr)(void);
-extern void (*nx_on_int)(uint16_t pc);              /* al entrar en una interrupcion, con el PC interrumpido */
-extern void (*nx_on_pal)(int pal, int idx);         /* al escribir una entrada de paleta (pal 0-7) */
-extern int nx_wr_l2;                                /* la escritura vigilada va a la Layer 2 por la ventana del puerto $123B */
-extern uint8_t nx_capas;                            /* capas que se dibujan: 1 ULA, 2 Layer 2, 4 sprites, 8 tilemap (15, todas) */
-void nx_warn(const char *what, int r, int v);       /* r = registro, puerto u orden; v = valor */
-/* Ganchos para depurar (harness.c): con nx_ganchos a 0 el nucleo no mira nada mas. */
-#define NX_G_PC 1               /* breakpoints de PC */
-#define NX_G_ESCRIBE 2          /* vigilancia de escritura en memoria */
-#define NX_G_LEE 4              /* vigilancia de lectura */
-#define NX_G_PUERTO 8           /* IN y OUT a un puerto */
-#define NX_G_HALT 16            /* HALT con las interrupciones desactivadas */
-#define NX_G_AVISO 32           /* un aviso nuevo de nx_warn */
-extern uint8_t nx_ganchos;
-extern uint8_t nx_modo, nx_dibuja, nx_suena;       /* nx_modo (bit 0 dibuja, bit 1 suena) pasa a los otros dos al empezar cada fotograma */
-extern uint16_t nx_pc0;                             /* PC de la instruccion en curso */
-typedef struct { int32_t line, cop0, done, cop_done, dentro; } NxBucle;
-extern NxBucle nx_bucle;                            /* lo que nx_frame lleva de un tramo al siguiente: se puede parar y seguir */
-int  nx_frame_hasta(void);                          /* sigue el fotograma: 0 = acabado; si no, el motivo de la parada */
-void nx_vigila(int motivo, uint16_t a, uint8_t v);  /* harness.c: 2 escritura, 3 lectura, 4 IN, 5 OUT */
-int  nx_parada(void);                               /* harness.c: tras cada instruccion, si hay ganchos; motivo o 0 */
-void nx_audio_pon(int n);                           /* cuantas muestras hay en nx_audio() (para cargar un estado) */
+extern void (*nx_on_int)(uint16_t pc);              /* on entering an interrupt, with the interrupted PC */
+extern void (*nx_on_pal)(int pal, int idx);         /* on writing a palette entry (pal 0-7) */
+extern int nx_wr_l2;                                /* the watched write goes to Layer 2 through the port $123B window */
+extern uint8_t nx_layers;                           /* layers drawn: 1 ULA, 2 Layer 2, 4 sprites, 8 tilemap (15, all) */
+void nx_warn(const char *what, int r, int v);       /* r = register, port or command; v = value */
+/* Debugging hooks (harness.c): with nx_hooks at 0 the core checks nothing else. */
+#define NX_HOOK_PC 1            /* PC breakpoints */
+#define NX_HOOK_WRITE 2         /* memory write watches */
+#define NX_HOOK_READ 4          /* read watches */
+#define NX_HOOK_PORT 8          /* IN and OUT to a port */
+#define NX_HOOK_HALT 16         /* HALT with interrupts off */
+#define NX_HOOK_WARN 32         /* a new nx_warn warning */
+extern uint8_t nx_hooks;
+extern uint8_t nx_mode, nx_draw, nx_sound;          /* nx_mode (bit 0 draw, bit 1 sound) goes to the other two as each frame starts */
+extern uint16_t nx_pc0;                             /* PC of the instruction being run */
+typedef struct { int32_t line, cop0, done, cop_done, inside; } NxLoop;
+extern NxLoop nx_loop;                              /* what nx_frame carries from one stretch to the next: it can stop and go on */
+int  nx_frame_until(void);                          /* goes on with the frame: 0 = finished; otherwise the reason it stopped */
+void nx_on_access(int kind, uint16_t a, uint8_t v); /* harness.c: 2 write, 3 read, 4 IN, 5 OUT */
+int  nx_check_stop(void);                           /* harness.c: after each instruction, if there are hooks; the reason or 0 */
+void nx_audio_set(int n);                           /* how many samples nx_audio() holds (to load a state) */
 #else
 #define nx_warn(what, r, v) ((void)0)
 #endif

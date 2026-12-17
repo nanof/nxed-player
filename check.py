@@ -21,7 +21,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path[:0] = [str(AQUI), str(AQUI / "harness")]
-from harness import Nucleo, ruta_harness  # noqa: E402
+from harness import Core, harness_path  # noqa: E402
 from rom import CODIGO, ENTRADAS, FIN_RUTINAS, rom  # noqa: E402
 
 SIN_CONFIG = {"left": "O", "right": "P", "up": "Q", "down": "A", "fire": "SPACE", "start": "ENTER", "start2": "0"}
@@ -73,9 +73,9 @@ def problemas(avisos: list[tuple], saltos: list[tuple[int, int]], imagenes: list
 
 def juega(nex: Path, mando: dict, total: int, semilla: int, datos_rom: bytes, alterna: str = "",
           fotos: Path | None = None) -> tuple[list[tuple], list[tuple[int, int]], list[int]]:
-    n, rnd = Nucleo(datos_rom), random.Random(semilla)
-    n.carga(nex)
-    n.d.t_mira(1)
+    n, rnd = Core(datos_rom), random.Random(semilla)
+    n.load(nex)
+    n.d.t_trace_rom(1)
     ini, ini2 = mando.get("start", ""), mando.get("start2", "")
     direcciones = [mando[k] for k in ("left", "right", "up", "down") if mando.get(k)]
     fuego = [mando[k] for k in ("fire", "fire2") if mando.get(k)]
@@ -93,21 +93,21 @@ def juega(nex: Path, mando: dict, total: int, semilla: int, datos_rom: bytes, al
         elif f >= hasta:
             teclas = ([rnd.choice(direcciones)] if direcciones and rnd.random() < .75 else []) + ([rnd.choice(fuego)] if fuego and rnd.random() < .4 else [])
             tecla, hasta = "+".join(dict.fromkeys(teclas)), f + rnd.randrange(4, 45)
-        n.teclas(tecla)
-        n.corre()
+        n.keys(tecla)
+        n.run()
         if f >= MENU and f % FOTO == 0:
-            imagenes.append(hash(n.pixeles()))
+            imagenes.append(hash(n.pixels()))
         if fotos and f >= MENU and f % MODO == MODO // 2:              # una por tramo
             n.png(fotos / f"{nex.stem}-{semilla}-{f}.png")
     p = C.POINTER(C.c_uint16)()
-    k = n.d.t_saltos(C.byref(p))
-    return n.avisos(), sorted((p[2 * i], p[2 * i + 1]) for i in range(k)), imagenes
+    k = n.d.t_rom_jumps(C.byref(p))
+    return n.warnings(), sorted((p[2 * i], p[2 * i + 1]) for i in range(k)), imagenes
 
 
 def prepara_harness() -> bool:
     """El harness tiene que ser el de este nucleo: si falta o es mas viejo, se compila. False si no hay ni harness ni compilador."""
     import build
-    dll = ruta_harness()
+    dll = harness_path()
     fuentes = [*(AQUI / "core").iterdir(), *(AQUI / "harness").glob("harness.*")]
     if dll.is_file() and dll.stat().st_mtime >= max(p.stat().st_mtime for p in fuentes):
         return True

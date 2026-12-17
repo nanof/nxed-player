@@ -10,22 +10,22 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 import os  # noqa: E402
 import shutil  # noqa: E402
 
-from harness import Nucleo, guarda_png, rom48, ruta_harness  # noqa: E402
+from harness import Core, save_png, rom48, harness_path  # noqa: E402
 from rom import rom  # noqa: E402
 
 MARGEN = 6
 
 
-def copia(data: bytes, nex: str, n: int) -> Nucleo:
+def copia(data: bytes, nex: str, n: int) -> Core:
     """Cada nucleo necesita su DLL: el estado es global."""
-    base = ruta_harness()
+    base = harness_path()
     otra = base.with_name(f"rom{n}-{os.getpid()}.dll")
     shutil.copy(base, otra)
     viejo = os.environ.get("NX_DLL")
     os.environ["NX_DLL"] = otra.name
-    k = Nucleo(data)
+    k = Core(data)
     os.environ.pop("NX_DLL") if viejo is None else os.environ.__setitem__("NX_DLL", viejo)
-    k.carga(nex)
+    k.load(nex)
     k.ruta = otra
     return k
 
@@ -38,10 +38,10 @@ def main() -> None:
     mal, guarda = 0, [{}, {}]
     for f in range(fotos[-1] + MARGEN + 1):
         for i, k in enumerate(ks):
-            k.teclas("+".join(t for t, a, b in teclas if a <= f < b))
-            k.corre()
+            k.keys("+".join(t for t, a, b in teclas if a <= f < b))
+            k.run()
             if any(abs(f - x) <= MARGEN for x in fotos):
-                guarda[i][f] = k.pixeles()
+                guarda[i][f] = k.pixels()
     for x in fotos:
         real, peor = guarda[0][x], None
         for d in sorted(range(-MARGEN, MARGEN + 1), key=abs):
@@ -53,11 +53,11 @@ def main() -> None:
                 peor = (n, d, otra)
         print(f"{x:6}: {peor[0]} pixeles distintos (desfase {peor[1]})")
         mal += peor[0] > 0
-        guarda_png(dest / f"{x}-real.png", real)
-        guarda_png(dest / f"{x}-propia.png", peor[2])
+        save_png(dest / f"{x}-real.png", real)
+        save_png(dest / f"{x}-propia.png", peor[2])
     print("PC", *(f"${k.cpu.pc:04X}" for k in ks))
     for k in ks:
-        k.suelta()
+        k.unload()
         k.ruta.unlink(missing_ok=True)
     sys.exit(bool(mal))
 

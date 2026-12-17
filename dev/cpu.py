@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "harness")]
-from harness import Nucleo  # noqa: E402
+from harness import Core  # noqa: E402
 from skoolkit.simulator import Simulator  # noqa: E402
 
 REG = {"a": 0, "f": 1, "b": 2, "c": 3, "d": 4, "e": 5, "h": 6, "l": 7, "sp": 12, "i": 14, "r": 15,
@@ -34,7 +34,7 @@ def casos():
 
 def main() -> int:
     veces, rnd = int(sys.argv[1]) if len(sys.argv) > 1 else 30, random.Random(1)
-    n, fallos = Nucleo(), {}
+    n, fallos = Core(), {}
     total = 0
     for caso in casos():
         for _ in range(veces):
@@ -44,7 +44,7 @@ def main() -> int:
                 if b is not None:
                     mem[pc + i] = b
             n.d.nx_reset()
-            n.d.t_plano(bytes(mem))
+            n.d.t_flat(bytes(mem))
             m2 = list(mem)
             s = Simulator(m2, config={"frame_duration": 10 ** 9, "int_active": 0})
             c = n.cpu
@@ -73,7 +73,7 @@ def main() -> int:
             if n.d.t_t() != s.registers[25]:
                 mal.append(f"T {n.d.t_t()} != {s.registers[25]}")
             buf = C.create_string_buffer(65536)
-            n.d.t_lee(buf)
+            n.d.t_read64k(buf)
             if buf.raw != bytes(m2):
                 # SkoolKit protege la ROM: solo cuenta lo que cambie por encima de $4000
                 if buf.raw[0x4000:] != bytes(m2)[0x4000:]:

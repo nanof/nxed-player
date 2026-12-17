@@ -6,11 +6,11 @@ import sys
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "harness")]
-from harness import Nucleo, rom48  # noqa: E402
+from harness import Core, rom48  # noqa: E402
 from rom import rom  # noqa: E402
 
 FIN = 0xFF00
-N = Nucleo()
+N = Core()
 
 
 def base(r: bytes) -> bytearray:
@@ -36,11 +36,11 @@ def corre(r: bytes, dir_: int, a=0, hl=0, de=0, bc=0, pila=b"", teclas="", antes
     m[0x6000:0x6000 + len(pila)] = pila
     n = N
     n.d.nx_reset()
-    n.teclas(teclas)
+    n.keys(teclas)
     if pila:
         s = 0x6000 + len(pila)
         m[0x5C65], m[0x5C66] = s & 255, s >> 8
-    n.d.t_plano(bytes(m))
+    n.d.t_flat(bytes(m))
     c = n.cpu
     c.iy = 0x5C3A
     c.im, c.i = 1, 0x3F
@@ -48,10 +48,10 @@ def corre(r: bytes, dir_: int, a=0, hl=0, de=0, bc=0, pila=b"", teclas="", antes
     for dd, aa in (*((0x10, x) for x in antes), (dir_, a)):
         c.sp, c.pc, c.a = 0xFE00, dd, aa
         c.h, c.l, c.d, c.e, c.b, c.c = hl >> 8, hl & 255, de >> 8, de & 255, bc >> 8, bc & 255
-        n.d.t_lee(BUF)
+        n.d.t_read64k(BUF)
         m = bytearray(BUF.raw)
         m[0xFE00], m[0xFE01] = FIN & 255, FIN >> 8
-        n.d.t_plano(bytes(m))
+        n.d.t_flat(bytes(m))
         t, bordes, ant = 0, [], None
         while c.pc != FIN and t < 3_000_000:
             c.iff1 = c.iff2 = 0
@@ -64,7 +64,7 @@ def corre(r: bytes, dir_: int, a=0, hl=0, de=0, bc=0, pila=b"", teclas="", antes
             t0 = n.d.t_t()
             n.d.nx_step()
             t += n.d.t_t() - t0
-    n.d.t_lee(BUF)
+    n.d.t_read64k(BUF)
     return t, bordes, BUF.raw, c
 
 

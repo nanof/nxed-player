@@ -7,7 +7,7 @@ import pytest
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RAIZ), str(RAIZ / "harness")]
 import check  # noqa: E402
-from harness import ruta_harness  # noqa: E402
+from harness import harness_path  # noqa: E402
 
 MUEVE = list(range(400))            # 400 imagenes distintas
 
@@ -47,7 +47,7 @@ def salida(puerto: int, v: int) -> bytes:
     return bytes([0x01, puerto & 255, puerto >> 8, 0x3E, v, 0xED, 0x79])      # LD BC,puerto: LD A,v: OUT (C),A
 
 
-@pytest.mark.skipif(not ruta_harness().is_file(), reason="no harness (python build.py harness)")
+@pytest.mark.skipif(not harness_path().is_file(), reason="no harness (python build.py harness)")
 @pytest.mark.parametrize("codigo, aviso", [
     (bytes([0xED, 0x91, 0x15, 0x81]), ("LoRes", 0x15, 0x81)),
     (bytes([0xED, 0x91, 0x22, 0x02]), ("interrupcion de linea", 0x22, 2)),
@@ -64,9 +64,9 @@ def salida(puerto: int, v: int) -> bytes:
     (b"", None),
 ])
 def test_el_nucleo_avisa(tmp_path, codigo, aviso):
-    from harness import Nucleo
+    from harness import Core
     (tmp_path / "x.nex").write_bytes(nex(codigo))
-    n = Nucleo(b"\xC9" * 16384)
-    n.carga(tmp_path / "x.nex")
-    n.corre(2)
-    assert [a[:3] for a in n.avisos()] == ([aviso] if aviso else [])
+    n = Core(b"\xC9" * 16384)
+    n.load(tmp_path / "x.nex")
+    n.run(2)
+    assert [a[:3] for a in n.warnings()] == ([aviso] if aviso else [])

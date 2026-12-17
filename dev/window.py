@@ -11,7 +11,7 @@ from ctypes import wintypes as T
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "harness")]
-from harness import guarda_png  # noqa: E402
+from harness import save_png  # noqa: E402
 
 u, g = C.WinDLL("user32"), C.WinDLL("gdi32")
 u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
@@ -59,7 +59,7 @@ def captura(h: int, path: Path) -> tuple[int, int]:
     d = bytearray(px.raw)
     d[0::4], d[2::4] = d[2::4], d[0::4]
     d[3::4] = b"\xff" * (w * a)
-    guarda_png(path, bytes(d), w, a)
+    save_png(path, bytes(d), w, a)
     return w, a
 
 

@@ -9,10 +9,10 @@ void (*nx_on_instr)(void);
 void (*nx_on_int)(uint16_t pc);
 void (*nx_on_pal)(int pal, int idx);
 int nx_wr_l2;
-uint8_t nx_capas = 15;
-uint8_t nx_ganchos, nx_modo = 3, nx_dibuja = 1, nx_suena = 1;
+uint8_t nx_layers = 15;
+uint8_t nx_hooks, nx_mode = 3, nx_draw = 1, nx_sound = 1;
 uint16_t nx_pc0;
-NxBucle nx_bucle;
+NxLoop nx_loop;
 #endif
 
 #if defined(__wasm__)
@@ -32,7 +32,7 @@ static int32_t l2_window(uint16_t a) {
 uint8_t nx_rd(uint16_t a) {
     int pg = N.mmu[a >> 13];
 #ifdef NX_TRACE
-    if (nx_ganchos & NX_G_LEE) nx_vigila(3, a, 0);
+    if (nx_hooks & NX_HOOK_READ) nx_on_access(3, a, 0);
 #endif
     if (N.l2port & 4) { int32_t o = l2_window(a); if (o >= 0) return N.ram[o]; }
     if (pg < NX_PAGES) return N.ram[(uint32_t)pg << 13 | (a & 8191)];
@@ -47,7 +47,7 @@ uint8_t nx_rd(uint16_t a) {
 void nx_wr(uint16_t a, uint8_t v) {
     int pg = N.mmu[a >> 13];
 #ifdef NX_TRACE
-    if (nx_ganchos & NX_G_ESCRIBE) { nx_wr_l2 = (N.l2port & 1) && l2_window(a) >= 0; nx_vigila(2, a, v); }
+    if (nx_hooks & NX_HOOK_WRITE) { nx_wr_l2 = (N.l2port & 1) && l2_window(a) >= 0; nx_on_access(2, a, v); }
 #endif
     if (N.l2port & 1) { int32_t o = l2_window(a); if (o >= 0) { N.ram[o] = v; return; } }
     if (pg < NX_PAGES) N.ram[(uint32_t)pg << 13 | (a & 8191)] = v;
@@ -250,7 +250,7 @@ static void dma_wr(uint8_t v) {
 /* --- puertos --- */
 uint8_t nx_in(uint16_t p) {
 #ifdef NX_TRACE
-    if (nx_ganchos & NX_G_PUERTO) nx_vigila(4, p, 0);
+    if (nx_hooks & NX_HOOK_PORT) nx_on_access(4, p, 0);
 #endif
     if (!(p & 1)) {
         uint8_t v = 0x1F, i;
@@ -273,7 +273,7 @@ uint8_t nx_in(uint16_t p) {
 }
 void nx_out(uint16_t p, uint8_t v) {
 #ifdef NX_TRACE
-    if (nx_ganchos & NX_G_PUERTO) nx_vigila(5, p, v);
+    if (nx_hooks & NX_HOOK_PORT) nx_on_access(5, p, v);
 #endif
     if (!(p & 1)) {
         if ((v & 7) != N.border) { nx_video_to(N.t); N.border = v & 7; }
@@ -328,7 +328,7 @@ void nx_reset(void) {
     int i, p;
     zero(&N, sizeof N);
 #ifdef NX_TRACE
-    zero(&nx_bucle, sizeof nx_bucle);
+    zero(&nx_loop, sizeof nx_loop);
 #endif
     for (i = 0; i < 8; i++) N.mmu[i] = mmu[i];
     for (p = 0; p < 8; p++) for (i = 0; i < 256; i++) {
@@ -370,15 +370,15 @@ uint8_t *nx_state(void) { return (uint8_t *)&N; }
 uint32_t nx_state_size(void) { return sizeof N; }
 double nx_fps(void) { return 28e6 / N.frame_cyc; }
 
-/* Con NX_TRACE el fotograma se puede parar tras cualquier instruccion (nx_frame_hasta) y seguir despues: lo que el bucle lleva de un
-   tramo al siguiente va en nx_bucle en vez de en variables locales. Es el mismo codigo: B(x) es la variable local sin NX_TRACE. */
+/* With NX_TRACE the frame can stop after any instruction (nx_frame_until) and go on later: what the loop carries from one stretch
+   to the next goes in nx_loop instead of local variables. It is the same code: B(x) is the local variable without NX_TRACE. */
 #ifdef NX_TRACE
-#define B(x) nx_bucle.x
-void nx_frame(void) { uint8_t g = nx_ganchos; nx_ganchos = 0; nx_frame_hasta(); nx_ganchos = g; }
-int nx_frame_hasta(void) {
-    if (!nx_bucle.dentro) {
-    nx_bucle.line = 1152; nx_bucle.done = nx_bucle.cop_done = 0; nx_bucle.dentro = 1;
-    nx_dibuja = nx_modo & 1; nx_suena = nx_modo >> 1 & 1;
+#define B(x) nx_loop.x
+void nx_frame(void) { uint8_t g = nx_hooks; nx_hooks = 0; nx_frame_until(); nx_hooks = g; }
+int nx_frame_until(void) {
+    if (!nx_loop.inside) {
+    nx_loop.line = 1152; nx_loop.done = nx_loop.cop_done = 0; nx_loop.inside = 1;
+    nx_draw = nx_mode & 1; nx_sound = nx_mode >> 1 & 1;
 #else
 #define B(x) x
 void nx_frame(void) {
@@ -416,7 +416,7 @@ void nx_frame(void) {
                 else if (nx_interrupt(0xFF)) B(done) = 1;
             }
 #ifdef NX_TRACE
-            if (nx_ganchos) { int m = nx_parada(); if (m) return m; }
+            if (nx_hooks) { int m = nx_check_stop(); if (m) return m; }
 #endif
         }
         while (B(line) <= N.t) B(line) += N.line_cyc;
@@ -427,7 +427,7 @@ void nx_frame(void) {
     N.t -= N.frame_cyc; N.au_t -= N.frame_cyc; N.au_beep_t -= N.frame_cyc;
     if (N.cop_t != NUNCA) N.cop_t -= N.frame_cyc;
 #ifdef NX_TRACE
-    nx_bucle.dentro = 0;
+    nx_loop.inside = 0;
     return 0;
 #endif
 }

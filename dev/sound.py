@@ -11,27 +11,27 @@ import numpy as np
 
 AQUI = Path(__file__).resolve().parent
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "harness")]
-from harness import Nucleo  # noqa: E402
+from harness import Core  # noqa: E402
 from rom import rom  # noqa: E402
 
 
 def main() -> None:
     nex, wav, total = sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 1500
     teclas = [(k, *map(int, r.split("-"))) for k, _, r in (t.partition("@") for t in sys.argv[4:])]
-    n = Nucleo(rom())
-    n.carga(nex)
+    n = Core(rom())
+    n.load(nex)
     regs, cortes = [], [0]
     for f in range(total):
-        n.teclas("+".join(k for k, a, b in teclas if a <= f < b))
-        n.corre(sonido=True)
+        n.keys("+".join(k for k, a, b in teclas if a <= f < b))
+        n.run(sound=True)
         regs.append(tuple(tuple(n.d.t_ay(k, r) for r in range(14)) for k in range(3)))
-        cortes.append(len(n.sonido) // 4)
+        cortes.append(len(n.sound) // 4)
     with wave.open(wav, "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(48000)
-        w.writeframes(n.sonido)
-    s = np.frombuffer(bytes(n.sonido), "<i2").reshape(-1, 2).astype(float)
+        w.writeframes(n.sound)
+    s = np.frombuffer(bytes(n.sound), "<i2").reshape(-1, 2).astype(float)
     print(f"{len(s) / 48000:.2f} s, pico {np.abs(s).max():.0f}, medio {np.sqrt((s ** 2).mean()):.0f}, recortadas {(np.abs(s) >= 32767).sum()}")
     tonos = lambda r: tuple(sorted({p[2 * c] | (p[2 * c + 1] & 15) << 8 for p in r for c in range(3) if not p[7] >> c & 1 and p[8 + c] & 31}))
     bien = mal = 0

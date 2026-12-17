@@ -10,7 +10,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "harness")]
-from harness import Nucleo  # noqa: E402
+from harness import Core  # noqa: E402
 from rom import rom  # noqa: E402
 
 JS = """
@@ -35,15 +35,15 @@ def main() -> None:
     rom()                   # deja build/rom.bin al dia
     (tmp / "web.js").write_text(JS, encoding="utf-8")
     web, ms = subprocess.run(["node", tmp / "web.js", tmp / "core.wasm", tmp / "rom.bin", nex, str(n)], check=True, capture_output=True, text=True).stdout.split()
-    c = Nucleo(rom())
-    c.carga(nex)
+    c = Core(rom())
+    c.load(nex)
     h = hashlib.md5()
     for f in range(n):
-        c.teclas("+".join(k for k, si in (("ENTER", f % 150 < 8), ("P", f % 97 > 60), ("SYMBOL", f % 211 < 5)) if si))
-        c.sonido.clear()
-        c.corre(sonido=True)
-        h.update(c.pixeles())
-        h.update(c.sonido)
+        c.keys("+".join(k for k, si in (("ENTER", f % 150 < 8), ("P", f % 97 > 60), ("SYMBOL", f % 211 < 5)) if si))
+        c.sound.clear()
+        c.run(sound=True)
+        h.update(c.pixels())
+        h.update(c.sound)
     print(f"{nex.stem}: {'iguales' if web == h.hexdigest() else 'DISTINTOS'} en {n} fotogramas; el wasm tarda {float(ms):.2f} ms por fotograma")
 
 

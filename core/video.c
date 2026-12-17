@@ -94,9 +94,9 @@ static void span(int row, int xa, int xb) {
     const uint8_t *scr, *map = 0, *def = 0, *l2base, *cu = N.clip[2], *cl = N.clip[0], *ct = N.clip[3];
     int tm_y_ok = 0, tsx = 0, l2x, l2y, uborder_y, stencil = N.nr[0x68] & 1;
 #ifdef NX_TRACE
-    if (!(nx_capas & 1)) ula_on = 0;
-    if (!(nx_capas & 2)) l2_on = 0;
-    if (!(nx_capas & 8)) tm_on = 0;
+    if (!(nx_layers & 1)) ula_on = 0;
+    if (!(nx_layers & 2)) l2_on = 0;
+    if (!(nx_layers & 8)) tm_on = 0;
 #endif
     if (vc < 224) y = vc + 32; else if (vc >= N.lines - 32) y = vc - (N.lines - 32); else return;
     if (xa == 0) sprites_build(y);
@@ -175,7 +175,7 @@ static void span(int row, int xa, int xb) {
         }
         sv = spr_line[x]; s = sv == 0xFFFF ? -1 : ps[sv];
 #ifdef NX_TRACE
-        if (!(nx_capas & 4)) s = -1;
+        if (!(nx_layers & 4)) s = -1;
 #endif
         if (stencil && tm_on && ula_on) uo = u < 0 || tv < 0 ? -1 : (u & tv);
         else uo = tv >= 0 && (u < 0 || !tbelow) ? tv : u;
@@ -200,7 +200,7 @@ void nx_video_to(int32_t t) {
     if (x > NX_W) x = NX_W;
     if (r >= N.lines) { r = N.lines; x = 0; }
 #ifdef NX_TRACE
-    if (!nx_dibuja) return;             /* sin dibujar: para correr deprisa (t_modo) */
+    if (!nx_draw) return;             /* not drawing: to run fast (t_mode) */
 #endif
     while (N.row < r) { if (N.row_x < NX_W) span(N.row, N.row_x, NX_W); N.row++; N.row_x = 0; }
     if (N.row < N.lines && N.row_x < x) { span(N.row, N.row_x, x); N.row_x = x; }

@@ -86,7 +86,7 @@ static int16_t clamp(float v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 
 
 void nx_audio_to(int32_t t) {
 #ifdef NX_TRACE
-    if (!nx_suena) {                    /* sin sonido (t_modo): el reloj del sonido avanza igual, sin generar nada */
+    if (!nx_sound) {                    /* no sound (t_mode): the sound clock moves on the same, generating nothing */
         if (t > N.au_t) N.au_t += (t - N.au_t) / TICK * TICK;
         N.au_beep_acc = 0; N.au_beep_t = N.au_t;
         return;
@@ -124,5 +124,5 @@ void nx_audio_to(int32_t t) {
 
 void nx_audio_frame(void) { count = 0; }
 #ifdef NX_TRACE
-void nx_audio_pon(int n) { count = n; }
+void nx_audio_set(int n) { count = n; }
 #endif
