@@ -93,6 +93,11 @@ static void span(int row, int xa, int xb) {
     int tm_ty = 0, tm_row = 0, wide = tmc & 0x40, ctr = N.nr[0x4C] & 15, flash = N.frame >> 4 & 1;
     const uint8_t *scr, *map = 0, *def = 0, *l2base, *cu = N.clip[2], *cl = N.clip[0], *ct = N.clip[3];
     int tm_y_ok = 0, tsx = 0, l2x, l2y, uborder_y, stencil = N.nr[0x68] & 1;
+#ifdef NX_TRACE
+    if (!(nx_capas & 1)) ula_on = 0;
+    if (!(nx_capas & 2)) l2_on = 0;
+    if (!(nx_capas & 8)) tm_on = 0;
+#endif
     if (vc < 224) y = vc + 32; else if (vc >= N.lines - 32) y = vc - (N.lines - 32); else return;
     if (xa == 0) sprites_build(y);
     if (xa >= xb) return;
@@ -169,6 +174,9 @@ static void span(int row, int xa, int xb) {
             }
         }
         sv = spr_line[x]; s = sv == 0xFFFF ? -1 : ps[sv];
+#ifdef NX_TRACE
+        if (!(nx_capas & 4)) s = -1;
+#endif
         if (stencil && tm_on && ula_on) uo = u < 0 || tv < 0 ? -1 : (u & tv);
         else uo = tv >= 0 && (u < 0 || !tbelow) ? tv : u;
         if (order >= 3 && order <= 5 && border && tv < 0 && s >= 0) uo = -1;   /* el borde no tapa los sprites */

@@ -337,6 +337,9 @@ void nx_step(void) {
 
 int nx_interrupt(uint8_t vector) {
     if (!R.iff1 || R.ei_wait) return 0;
+#ifdef NX_TRACE
+    if (nx_on_int) nx_on_int(R.pc);
+#endif
     R.halted = 0; R.iff1 = R.iff2 = 0; R.r++;
     T(7);
     push(R.pc);

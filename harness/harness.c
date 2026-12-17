@@ -45,7 +45,26 @@ static void mira(void) {
     }
     antes = pc >= 0x4000 || N.mmu[pc >> 13] == 0xFF ? pc : 0x8000;
 }
-void t_mira(int on) { nx_on_instr = on ? mira : 0; nsaltos = 0; antes = 0x8000; }
+/* --- Historial: las ultimas instrucciones (PC y pagina de 8K de su slot) y las entradas a la interrupcion. Comparte nx_on_instr
+   con t_mira (revisa.py): con los dos apagados el nucleo no llama a nada. --- */
+#define NHIST 65536
+static struct { uint16_t pc; uint8_t pag, tipo; uint32_t f; } hist[NHIST];      /* tipo 0 instruccion, 1 interrupcion (pc: el interrumpido) */
+static uint32_t nhist; static int historia, mirando;
+static void apunta(uint16_t pc, uint8_t tipo) {
+    uint32_t i = nhist++ & (NHIST - 1);
+    hist[i].pc = pc; hist[i].pag = N.mmu[pc >> 13]; hist[i].tipo = tipo; hist[i].f = N.frame;
+}
+static void instr(void) { if (mirando) mira(); if (historia) apunta(N.cpu.pc, 0); }
+static void interrupcion(uint16_t pc) { apunta(pc, 1); }
+static void engancha(void) { nx_on_instr = mirando || historia ? instr : 0; nx_on_int = historia ? interrupcion : 0; }
+void t_mira(int on) { mirando = on; engancha(); nsaltos = 0; antes = 0x8000; }
+void t_historia(int on) { historia = on; nhist = 0; engancha(); }
+int t_historia_lee(uint8_t *b, int n) {                         /* las n ultimas, la mas antigua primero; 8 bytes cada una */
+    uint32_t i, hay = nhist < NHIST ? nhist : NHIST;
+    if ((uint32_t)n > hay) n = (int)hay;
+    for (i = 0; i < (uint32_t)n; i++) memcpy(b + i * 8, &hist[(nhist - (uint32_t)n + i) & (NHIST - 1)], 8);
+    return n;
+}
 int t_saltos(uint16_t **p) { *p = saltos[0]; return nsaltos; }
 
 /* --- Depurar: correr deprisa, breakpoints, vigilancias, estado a mitad de fotograma ---
@@ -57,6 +76,42 @@ static int n_pc, n_wr, n_rd, n_pt, halt_di, aviso, halt_visto;
 static struct { uint16_t p, mascara; uint8_t dir; } pt[16];    /* dir: 1 IN, 2 OUT, 3 los dos */
 static struct { int motivo, pc, dir, valor; uint32_t fotograma; int32_t t; } mot;
 static int pendiente, hechos;
+/* Breakpoints de PC con condicion y cuenta: paran solo cuando la condicion se cumple por vez numero `veces`. que: 0-7 A F B C D E H L,
+   8-13 BC DE HL SP IX IY, 14 el byte de `dir`, 15 la palabra de `dir`, -1 sin condicion. op: 0 = 1 != 2 < 3 > 4 <= 5 >= 6 (y valor) != 0 */
+#define NCOND 32
+static struct { uint16_t a; int8_t que, op; uint16_t dir; int valor; uint32_t veces, hechas; } cond[NCOND];
+static int ncond;
+static uint8_t lee_sin(uint16_t a) { uint8_t g = nx_ganchos, v; nx_ganchos = 0; v = nx_rd(a); nx_ganchos = g; return v; }
+static int valor_de(int que, uint16_t dir) {
+    const Cpu *c = &N.cpu;
+    switch (que) {
+    case 0: return c->a; case 1: return c->f; case 2: return c->b; case 3: return c->c;
+    case 4: return c->d; case 5: return c->e; case 6: return c->h; case 7: return c->l;
+    case 8: return c->b << 8 | c->c; case 9: return c->d << 8 | c->e; case 10: return c->h << 8 | c->l;
+    case 11: return c->sp; case 12: return c->ix; case 13: return c->iy;
+    case 14: return lee_sin(dir);
+    default: return lee_sin(dir) | lee_sin((uint16_t)(dir + 1)) << 8;
+    }
+}
+static int cumple(uint16_t pc) {                                /* 1 si hay que parar en pc */
+    int i, hay = 0, v, ok;
+    for (i = 0; i < ncond; i++) {
+        if (cond[i].a != pc) continue;
+        hay = 1;
+        if (cond[i].que < 0) ok = 1;
+        else {
+            v = valor_de(cond[i].que, cond[i].dir);
+            switch (cond[i].op) {
+            case 0: ok = v == cond[i].valor; break; case 1: ok = v != cond[i].valor; break;
+            case 2: ok = v < cond[i].valor; break; case 3: ok = v > cond[i].valor; break;
+            case 4: ok = v <= cond[i].valor; break; case 5: ok = v >= cond[i].valor; break;
+            default: ok = (v & cond[i].valor) != 0;
+            }
+        }
+        if (ok && ++cond[i].hechas >= cond[i].veces) return 1;
+    }
+    return !hay;
+}
 
 static int bit(const uint8_t *tb, int a) { return tb[a >> 3] >> (a & 7) & 1; }
 static int pon_bit(uint8_t *tb, int a, int on) {                /* devuelve cuanto cambia la cuenta */
@@ -83,7 +138,7 @@ int nx_parada(void) {
     if (pendiente) { m = pendiente; pendiente = 0; return m; }
     if ((nx_ganchos & NX_G_PC) && !N.cpu.halted && bit(bp_pc, N.cpu.pc)) {
         uint16_t pg = bp_pag[N.cpu.pc];
-        if (pg == 0xFFFF || N.mmu[N.cpu.pc >> 13] == pg) {
+        if ((pg == 0xFFFF || N.mmu[N.cpu.pc >> 13] == pg) && (!ncond || cumple(N.cpu.pc))) {
             mot.motivo = 1; mot.pc = mot.dir = N.cpu.pc; mot.valor = 0; mot.fotograma = N.frame; mot.t = N.t;
             return 1;
         }
@@ -108,7 +163,16 @@ int t_dentro(void) { return nx_bucle.dentro; }                 /* 1 si esta para
 /* motivo, PC de la instruccion, direccion (o puerto), valor, fotograma y ciclo de 28 MHz dentro de el */
 void t_motivo(int *r) { r[0] = mot.motivo; r[1] = mot.pc; r[2] = mot.dir; r[3] = mot.valor; r[4] = (int)mot.fotograma; r[5] = mot.t; }
 void t_pc(int a, int pagina, int on) {                         /* pagina: la de 8K que tiene que estar en ese slot, o -1 */
+    int i;
     n_pc += pon_bit(bp_pc, a & 0xFFFF, on); bp_pag[a & 0xFFFF] = (uint16_t)(pagina < 0 ? 0xFFFF : pagina); ganchos();
+    if (!on) for (i = ncond - 1; i >= 0; i--) if (cond[i].a == (a & 0xFFFF)) cond[i] = cond[--ncond];
+}
+int t_pc_cond(int a, int pagina, int que, int op, int dir, int valor, int veces) {    /* 0 si no caben mas */
+    if (ncond == NCOND) return 0;
+    cond[ncond].a = (uint16_t)a; cond[ncond].que = (int8_t)que; cond[ncond].op = (int8_t)op; cond[ncond].dir = (uint16_t)dir;
+    cond[ncond].valor = valor; cond[ncond].veces = veces < 1 ? 1 : (uint32_t)veces; cond[ncond++].hechas = 0;
+    t_pc(a, pagina, 1);
+    return 1;
 }
 void t_escribe(int a, int on) { n_wr += pon_bit(bp_wr, a & 0xFFFF, on); ganchos(); }
 void t_lee_bp(int a, int on) { n_rd += pon_bit(bp_rd, a & 0xFFFF, on); ganchos(); }
@@ -123,7 +187,7 @@ void t_halt_di(int on) { halt_di = on; halt_visto = 0; ganchos(); }
 void t_para_aviso(int on) { aviso = on; ganchos(); }
 void t_sin_ganchos(void) {
     memset(bp_pc, 0, sizeof bp_pc); memset(bp_wr, 0, sizeof bp_wr); memset(bp_rd, 0, sizeof bp_rd);
-    n_pc = n_wr = n_rd = n_pt = halt_di = aviso = pendiente = halt_visto = 0; ganchos();
+    n_pc = n_wr = n_rd = n_pt = halt_di = aviso = pendiente = halt_visto = ncond = 0; ganchos();
 }
 void t_poke(int a, int v) { uint8_t g = nx_ganchos; nx_ganchos = 0; nx_wr((uint16_t)a, (uint8_t)v); nx_ganchos = g; }
 void t_poke_phys(int pag, int a, int v) { N.ram[pag * 8192 + (a & 8191)] = (uint8_t)v; }
@@ -151,7 +215,7 @@ void t_carga(const uint8_t *b) {
     memcpy(nx_pixels(), b, T_IMG); b += T_IMG;
     memcpy(&n, b, 4); b += 4;
     memcpy(nx_audio(), b, T_SON); nx_audio_pon((int)n);
-    pendiente = halt_visto = 0;
+    pendiente = halt_visto = 0; nhist = 0;
 }
 
 /* CRC-32 de la imagen: para comparar capturas sin escribir PNG */
@@ -161,3 +225,16 @@ uint32_t t_huella(void) {
     for (i = 0; i < T_IMG; i++) c = tabla[(c ^ p[i]) & 255] ^ c >> 8;
     return c ^ 0xFFFFFFFFu;
 }
+
+/* --- Estado de la Next para mirarlo desde Python (solo lectura, salvo t_capas) --- */
+uint8_t *t_ram(void) { return N.ram; }                          /* NX_PAGES paginas de 8K */
+uint16_t *t_paletas(void) { return &N.pal[0][0]; }              /* 8 x 256: ULA, L2, sprites, tilemap (primera) y lo mismo (segunda) */
+uint8_t *t_sprites(void) { return &N.spr_attr[0][0]; }          /* 128 x 5 bytes de atributos */
+uint8_t *t_patrones(void) { return N.spr_pat; }                 /* 16K de patrones */
+uint8_t *t_copper(void) { return N.cop; }                       /* 1024 instrucciones de 2 bytes, el alto primero */
+uint8_t *t_recortes(void) { return &N.clip[0][0]; }             /* x1 x2 y1 y2 de Layer 2, sprites, ULA y tilemap */
+void t_varios(int *r) {                                         /* copper (modo, escritura, PC), puertos y tiempos */
+    r[0] = N.cop_mode; r[1] = N.cop_wr; r[2] = N.cop_pc; r[3] = N.l2port; r[4] = N.p7ffd; r[5] = N.p1ffd; r[6] = N.border;
+    r[7] = N.lines; r[8] = N.line_cyc; r[9] = (int)N.frame; r[10] = N.mult;
+}
+void t_capas(int m) { nx_capas = (uint8_t)m; }                  /* 1 ULA, 2 Layer 2, 4 sprites, 8 tilemap; 15 todas */

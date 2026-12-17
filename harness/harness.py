@@ -57,7 +57,7 @@ class Parada:
 class Nucleo:
     def __init__(self, rom: bytes | None = None):
         self.d = d = C.CDLL(str(ruta_harness()))
-        for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr", "t_mmu"):
+        for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr", "t_mmu", "t_ram", "t_paletas", "t_sprites", "t_patrones", "t_copper", "t_recortes"):
             getattr(d, n).restype = C.c_void_p
         d.t_huella.restype = d.t_estado_tam.restype = d.nx_state_size.restype = C.c_uint32
         d.t_avisos.restype = C.c_char_p
@@ -200,6 +200,64 @@ class Nucleo:
     def huella(self) -> int:
         """CRC-32 of the last image: to compare pictures without writing PNG."""
         return self.d.t_huella()
+
+    # --- more debugging: history, conditional breakpoints, the Next state (docs/development.md) ---
+    def historia(self, on: bool = True) -> None:
+        """Records the last 65536 instructions (PC and the 8K page in its slot) and the interrupt entries; loading a state clears it.
+        Off, it costs nothing."""
+        self.d.t_historia(int(on))
+
+    def historial(self, n: int = 64) -> list[tuple[int, int, bool, int]]:
+        """The last `n` entries, oldest first: (pc, page, interrupt, frame). For an interrupt, pc is the interrupted instruction."""
+        b = C.create_string_buffer(8 * n)
+        k = self.d.t_historia_lee(b, n)
+        return [(pc, pag, bool(tipo), f) for pc, pag, tipo, f in struct.iter_unpack("<HBBI", b.raw[:8 * k])]
+
+    REGISTROS = {r: i for i, r in enumerate("a f b c d e h l bc de hl sp ix iy byte word".split())}
+    OPERADORES = {"=": 0, "==": 0, "!=": 1, "<": 2, ">": 3, "<=": 4, ">=": 5, "&": 6}
+
+    def bp_si(self, dir: int, que: str | None = None, op: str = "=", valor: int = 0, mem: int = 0, veces: int = 1,
+              pagina: int | None = None) -> None:
+        """A PC breakpoint that stops only when the condition holds for the `veces`-th time. `que`: a register (a, f, b, c, d, e, h, l,
+        bc, de, hl, sp, ix, iy), "byte" or "word" at `mem`, or None to just count passes. `op`: = != < > <= >= or & (bits in common)."""
+        q = -1 if que is None else self.REGISTROS[que.lower()]
+        if not self.d.t_pc_cond(dir, -1 if pagina is None else pagina, q, self.OPERADORES[op], mem, valor, veces):
+            raise ValueError("too many conditional breakpoints (32)")
+
+    def ram(self) -> bytes:
+        """All the RAM, 224 pages of 8K, in one copy."""
+        return C.string_at(self.d.t_ram(), 224 * 8192)
+
+    def paletas(self) -> list[list[int]]:
+        """The 8 palettes of 256 colours: ULA, Layer 2, sprites, tilemap (first set), then the same for the second set.
+        Each colour is RRRGGGBBB in bits 8-0; bit 15 is the Layer 2 priority."""
+        v = struct.unpack("<2048H", C.string_at(self.d.t_paletas(), 4096))
+        return [list(v[i * 256:(i + 1) * 256]) for i in range(8)]
+
+    def sprites(self) -> bytes:
+        """128 sprites x 5 attribute bytes."""
+        return C.string_at(self.d.t_sprites(), 640)
+
+    def patrones(self) -> bytes:
+        """The 16K of sprite patterns."""
+        return C.string_at(self.d.t_patrones(), 16384)
+
+    def copper(self) -> bytes:
+        """The 1024 copper instructions, two bytes each, high byte first."""
+        return C.string_at(self.d.t_copper(), 2048)
+
+    def recortes(self) -> bytes:
+        """Clip windows (x1, x2, y1, y2) of Layer 2, sprites, ULA and tilemap."""
+        return C.string_at(self.d.t_recortes(), 16)
+
+    def varios(self) -> dict:
+        r = (C.c_int * 11)()
+        self.d.t_varios(r)
+        return dict(zip("cop_modo cop_escribe cop_pc l2port p7ffd p1ffd borde lineas ciclos_linea fotograma mult".split(), r))
+
+    def capas(self, m: int = 15) -> None:
+        """Layers drawn from now on: 1 ULA, 2 Layer 2, 4 sprites, 8 tilemap (15, all). The picture is made as the frame runs."""
+        self.d.t_capas(m)
 
 
 def guarda_png(path, rgba: bytes, w: int = W, h: int = H) -> None:

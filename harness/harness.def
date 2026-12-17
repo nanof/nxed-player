@@ -48,4 +48,15 @@ t_estado_tam
 t_guarda
 t_carga
 t_huella
+t_historia
+t_historia_lee
+t_pc_cond
+t_ram
+t_paletas
+t_sprites
+t_patrones
+t_copper
+t_recortes
+t_varios
+t_capas
 nx_on_instr DATA

@@ -6,6 +6,8 @@ uint8_t nx_rom[16384];
 #ifdef NX_TRACE
 uint8_t nx_rom_exec[16384], nx_rom_read[16384];
 void (*nx_on_instr)(void);
+void (*nx_on_int)(uint16_t pc);
+uint8_t nx_capas = 15;
 uint8_t nx_ganchos, nx_modo = 3, nx_dibuja = 1, nx_suena = 1;
 uint16_t nx_pc0;
 NxBucle nx_bucle;

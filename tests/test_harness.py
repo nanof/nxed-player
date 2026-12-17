@@ -163,3 +163,61 @@ def test_poke_y_registros(demo):
     assert n.phys(4, s["bx"] - 0x8000, 2) == n.phys(2, s["bx"] - 0x8000 + 2 * 8192, 2) == b"\x34\x12"    # por pagina o de mas atras
     assert n.registros(a=0x42)["a"] == 0x42
     assert n.paginas()[:2] == [255, 255] and n.paginas()[4] == 4
+
+
+def test_historial(tmp_path, demo):
+    (tmp_path / "h.nex").write_bytes(nex_sintetico(bytes([0x06, 0x03, 0x10, 0xFE])))     # LD B,3: DJNZ $: JR $
+    n = nuevo(tmp_path / "h.nex")
+    n.historia()
+    n.hasta(1)
+    pcs = [pc for pc, _, _, _ in n.historial(65536)[:6]]    # desde el principio: luego todo es el JR $
+    assert pcs == [0x8000, 0x8002, 0x8002, 0x8002, 0x8004, 0x8004]
+    assert n.historial(1)[0][1] == 4                    # la pagina de 8K en ese slot
+    estado = n.guarda()
+    n.carga_estado(estado)
+    assert n.historial(10) == []                        # cargar un estado lo borra
+    n.historia(False)
+    n.hasta(1)
+    assert n.historial(10) == []
+    nex, _ = demo                                       # la demo tiene interrupciones: se apuntan con el PC interrumpido
+    n = nuevo(nex)
+    n.hasta(60)                                         # pasado el arranque, que va con DI
+    n.historia()
+    n.hasta(3)
+    h = n.historial(65536)
+    i = next(k for k, e in enumerate(h) if e[2])
+    assert h[i + 1][0] != (h[i][0] + 1) & 0xFFFF and not h[i + 1][2]
+
+
+def test_breakpoint_con_condicion_y_cuenta(tmp_path):
+    (tmp_path / "h.nex").write_bytes(nex_sintetico(bytes([0x06, 0x03, 0x10, 0xFE])))
+    n = nuevo(tmp_path / "h.nex")
+    n.bp_si(0x8002, "b", "=", 1)
+    assert n.hasta(1).pc == 0x8002 and n.registros()["b"] == 1
+    n = nuevo(tmp_path / "h.nex")
+    n.bp_si(0x8002, veces=2)                            # la segunda vez que pasa
+    assert n.hasta(1).pc == 0x8002 and n.registros()["b"] == 2
+    n = nuevo(tmp_path / "h.nex")
+    n.bp_si(0x8002, "b", ">", 5)                        # nunca se cumple
+    assert n.hasta(2) is None
+    n = nuevo(tmp_path / "h.nex")
+    n.poke(0x9000, 7)
+    n.bp_si(0x8002, "byte", "=", 7, mem=0x9000, veces=3)
+    assert n.hasta(1).pc == 0x8002 and n.registros()["b"] == 1
+
+
+def test_estado_de_la_next(demo):
+    nex, _ = demo
+    n = nuevo(nex)
+    n.hasta(60)
+    n.paleta(2, 5, 0x1C7)
+    assert n.paletas()[2][5] == 0x1C7
+    assert n.ram()[4 * 8192:4 * 8192 + 64] == n.phys(4, 0, 64)
+    assert len(n.sprites()) == 640 and len(n.patrones()) == 16384 and len(n.copper()) == 2048 and len(n.recortes()) == 16
+    assert n.varios()["lineas"] in (311, 312, 320)
+    n.capas(0)                                          # sin capas solo queda el color de fondo
+    n.hasta(1)
+    assert len(set(n.pixeles()[i:i + 4] for i in range(0, 320 * 256 * 4, 4))) == 1
+    n.capas()
+    n.hasta(1)
+    assert len(set(n.pixeles()[i:i + 4] for i in range(0, 320 * 256 * 4, 4))) > 1
