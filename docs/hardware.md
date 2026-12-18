@@ -21,7 +21,8 @@ NXED Player emulates the parts of the ZX Spectrum Next that its games use. This 
 ## Video
 
 - **ULA:** the standard screen with border, ULA scroll (`$26`, `$27`) and the ULA palette. Not supported: LoRes, Timex hi-res and hi-colour,
-  ULA+, half-pixel scroll.
+  ULA+, half-pixel scroll. Port `$FF` can be switched off with bit 0 of NextReg `$82`, so the Timex writes of a game that does it
+  are not reported; switching off any other internal port (the other bits of `$82`) is reported.
 - **Layer 2:** 256×192 (8 bits), 320×256 (8 bits) and 640×256 (4 bits), with scroll, palette offset, clip window and banks set by
   `$12`/`$13` and port `$123B`.
 - **Tilemap:** 40×32 and 80×32, 8×8 tiles in 4 bits, with or without attributes, scroll, transparency and clip window.

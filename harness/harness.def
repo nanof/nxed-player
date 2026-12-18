@@ -64,6 +64,8 @@ t_zones
 t_set_zone
 t_zone_info
 t_watch_zones
+t_page_reads_on
+t_page_reads
 t_palette_writers_on
 t_palette_writers
 nx_on_instr DATA

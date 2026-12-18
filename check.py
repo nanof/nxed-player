@@ -34,7 +34,7 @@ CAMBIA = 0.4                # parte de las imagenes miradas, en cada cuarto de l
 EN = {"DMA con preescala": "DMA with prescaler", "DMA no continua": "DMA not in continuous mode", "LoRes": "LoRes mode", "ULA+": "ULA+",
       "desbloqueo de $7FFD": "unlocking $7FFD", "escribe NextReg": "writes NextReg", "escribe puerto": "writes port", "instruccion ED": "ED instruction",
       "interrupcion de linea": "line interrupt", "lee NextReg": "reads NextReg", "lee choques de sprites": "reads sprite collisions",
-      "lee puerto": "reads port", "mezcla de capas": "layer blending mode", "modo Timex": "Timex mode", "orden de DMA": "DMA command",
+      "lee puerto": "reads port", "mezcla de capas": "layer blending mode", "modo Timex": "Timex mode", "apaga puertos internos": "switches internal ports off", "orden de DMA": "DMA command",
       "pagina fuera de la RAM": "page beyond the RAM", "paginacion especial de +3": "+3 special paging", "scroll de medio pixel": "half-pixel scroll"}
 
 # (aviso, registro, bits que se miran, valor que tienen que tener, por que no importa)

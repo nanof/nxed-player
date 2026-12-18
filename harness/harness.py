@@ -58,7 +58,7 @@ class Core:
     def __init__(self, rom: bytes | None = None):
         self.d = d = C.CDLL(str(harness_path()))
         for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr", "t_mmu", "t_ram", "t_palettes", "t_sprites",
-                  "t_patterns", "t_copper", "t_clips", "t_palette_writers"):
+                  "t_patterns", "t_copper", "t_clips", "t_palette_writers", "t_page_reads"):
             getattr(d, n).restype = C.c_void_p
         d.t_image_crc.restype = d.t_state_size.restype = d.nx_state_size.restype = C.c_uint32
         d.t_warnings.restype = C.c_char_p
@@ -308,6 +308,15 @@ class Core:
         self.d.t_zone_info(r)
         return {"page": r[0], "offset": r[1], "zone": ZONES[r[2]], "writer": ZONES[r[3]], "stack": bool(r[4]), "sp": r[5],
                 "pc_page": r[6]}
+
+    def record_page_reads(self, on: bool = True) -> None:
+        """Mark each 8K RAM page read from now on, as data or as code, through the MMU (clears what was marked). Reads through the
+        Layer 2 window (port $123B) are not marked. Like the watches, only while run_until() runs."""
+        self.d.t_page_reads_on(int(on))
+
+    def page_reads(self) -> list[int]:
+        """The RAM pages read since record_page_reads()."""
+        return [i for i, b in enumerate(C.string_at(self.d.t_page_reads(), 224)) if b]
 
     def record_palette_writers(self, on: bool = True) -> None:
         """Record who writes each palette entry (clears what was recorded)."""

@@ -125,6 +125,8 @@ static int set_bit(uint8_t *tb, int a, int on) {                /* returns how m
 enum { Z_NONE, Z_GAME, Z_PORT, Z_TABLE };
 static uint8_t zone[224 * 8192];
 static int zones_on;
+static uint8_t pages_rd[NX_PAGES];                              /* 1: page read (data or code) since t_page_reads_on */
+static int pages_on;
 static struct { int page, off, zone, writer, stack, sp, pc_page; } zi;
 static int zone_of(uint16_t a) {
     uint8_t p = N.mmu[a >> 13];
@@ -165,7 +167,7 @@ void t_palette_writers_on(int on) { memset(pw, 0, sizeof pw); nx_on_pal = on ? o
 uint8_t *t_palette_writers(void) { return (uint8_t *)pw; }        /* 8 x 256 x 4 x 8 bytes */
 
 static void set_hooks(void) {
-    nx_hooks = (uint8_t)((n_pc ? NX_HOOK_PC : 0) | (n_wr || zones_on ? NX_HOOK_WRITE : 0) | (n_rd ? NX_HOOK_READ : 0) | (n_pt ? NX_HOOK_PORT : 0) |
+    nx_hooks = (uint8_t)((n_pc ? NX_HOOK_PC : 0) | (n_wr || zones_on ? NX_HOOK_WRITE : 0) | (n_rd || pages_on ? NX_HOOK_READ : 0) | (n_pt ? NX_HOOK_PORT : 0) |
                          (halt_di ? NX_HOOK_HALT : 0) | (on_warning ? NX_HOOK_WARN : 0));
 }
 static void stop(int reason, int addr, int value) {
@@ -174,6 +176,7 @@ static void stop(int reason, int addr, int value) {
 }
 void nx_on_access(int kind, uint16_t a, uint8_t v) {
     int i;
+    if (kind == 3 && pages_on && N.mmu[a >> 13] < NX_PAGES) pages_rd[N.mmu[a >> 13]] = 1;     /* through the MMU, not the Layer 2 window */
     if (kind == 2 && bit(bp_wr, a)) stop(2, a, v);
     else if (kind == 2 && zones_on && !pending && check_zone(a, v)) stop(9, a, v);   /* the first one of the instruction */
     else if (kind == 3 && bit(bp_rd, a)) stop(3, a, 0);         /* also when reading the code of an instruction */
@@ -230,6 +233,8 @@ void t_watch_port(int p, int mask, int dir) {                   /* dir 0 removes
     set_hooks();
 }
 void t_watch_zones(int on) { zones_on = on; set_hooks(); }
+void t_page_reads_on(int on) { memset(pages_rd, 0, sizeof pages_rd); pages_on = on; set_hooks(); }
+uint8_t *t_page_reads(void) { return pages_rd; }
 void t_halt_di(int on) { halt_di = on; halt_seen = 0; set_hooks(); }
 void t_stop_on_warning(int on) { on_warning = on; set_hooks(); }
 void t_clear_breaks(void) {

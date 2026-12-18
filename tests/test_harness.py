@@ -308,3 +308,23 @@ def test_the_exe_replays_a_track_as_the_harness(tmp_path, demo):
     other.save(tmp_path / "other.nxr")
     r = subprocess.run([str(d / "demo.exe"), "--test", "10", str(tmp_path / "out2.bin"), str(tmp_path / "other.nxr")], timeout=60)
     assert r.returncode == 2                            # recorded with another .nex: it does not play
+
+
+def test_port_ff_switched_off_and_pages_read(tmp_path):
+    # DI; NEXTREG $82,$FE; LD A,$06; OUT ($FF),A; NEXTREG $82,$FF; OUT ($FF),A; LD A,($C000); NEXTREG $56,30; LD A,($C000)
+    code = bytes([0xF3, 0xED, 0x91, 0x82, 0xFE, 0x3E, 0x06, 0xD3, 0xFF, 0xED, 0x91, 0x82, 0xFF, 0xD3, 0xFF,
+                  0x3A, 0x00, 0xC0, 0xED, 0x91, 0x56, 30, 0x3A, 0x00, 0xC0])
+    (tmp_path / "p.nex").write_bytes(synthetic_nex(code))
+    n = fresh(tmp_path / "p.nex")
+    n.record_page_reads()
+    n.run_until(3)                                              # like the watches: run() does not look
+    timex = [w for w in n.warnings() if w[0] == "modo Timex"]
+    assert len(timex) == 1 and timex[0][4] == 0x800F          # only the OUT with port $FF switched on (NR $82 bit 0)
+    assert not [w for w in n.warnings() if "NextReg" in w[0] or "puertos" in w[0]]
+    assert n.page_reads() == [0, 4, 30]                         # $C000 with page 0, then 30; the code in page 4
+    n.record_page_reads()
+    assert n.page_reads() == []
+    (tmp_path / "q.nex").write_bytes(synthetic_nex(bytes([0xF3, 0xED, 0x91, 0x82, 0x7F])))     # $7FFD... off: not emulated
+    n = fresh(tmp_path / "q.nex")
+    n.run(2)
+    assert [w[0] for w in n.warnings()] == ["apaga puertos internos"]
