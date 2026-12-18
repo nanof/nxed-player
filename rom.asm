@@ -67,6 +67,20 @@ MEMBOT  equ $5C92
         org     $0D6B
         jp      cls
 
+        org     $0E44
+        jp      cl_line
+
+        org     $203C                   ; PR-STRING: BC letras desde DE, con RST $10 (fred)
+pr_string:
+        ld      a, b
+        or      c
+        dec     bc
+        ret     z
+        ld      a, (de)
+        inc     de
+        rst     $10
+        jr      pr_string
+
         org     $1601
         jp      chan_open
 
@@ -410,6 +424,63 @@ cls:    ld      hl, TV_FLAG
         ld      (S_POSN), hl
         ld      hl, $4000
         ld      (DF_CC), hl
+        ret
+
+; ---- CL-LINE: borra las B lineas de abajo de la pantalla (1-24); colores de ATTR_P, o de BORDCR con la pantalla de abajo --------------
+cl_line:
+        ld      a, b
+        or      a
+        ret     z
+        ld      a, 24
+        sub     b
+        ld      c, a                    ; primera linea
+        push    bc
+.lin:   ld      a, c
+        and     $18
+        or      $40
+        ld      h, a
+        ld      a, c
+        rrca
+        rrca
+        rrca
+        and     $E0
+        ld      l, a
+        ld      d, 8
+.fila:  push    hl
+        ld      b, 32
+.byt:   ld      (hl), 0
+        inc     l
+        djnz    .byt
+        pop     hl
+        inc     h
+        dec     d
+        jr      nz, .fila
+        inc     c
+        ld      a, c
+        cp      24
+        jr      c, .lin
+        pop     bc
+        ld      l, c
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      de, $5800
+        add     hl, de
+        ld      a, (TV_FLAG)
+        rrca
+        ld      a, (ATTR_P)
+        jr      nc, .color
+        ld      a, (BORDCR)
+.color: ld      c, b
+.at:    ld      b, 32
+.ab:    ld      (hl), a
+        inc     hl
+        djnz    .ab
+        dec     c
+        jr      nz, .at
         ret
 
 ; ---- RST $10: escribe A en la pantalla de arriba. Conserva BC, DE y HL ---------------------------------------------------------------

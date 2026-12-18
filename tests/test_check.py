@@ -19,8 +19,8 @@ def test_lo_permitido_depende_del_valor():
 
 
 def test_rutina_de_rom_que_falta():
-    saltos = [(0x0010, 0x8000), (check.CODIGO + 5, 0x8100), (0x0E44, 0x9000)]
-    assert check.problemas([], saltos, MUEVE) == ["calls a ROM routine that rom.asm does not have: $0E44, from $9000"]
+    saltos = [(0x0010, 0x8000), (check.CODIGO + 5, 0x8100), (0x0E9B, 0x9000)]
+    assert check.problemas([], saltos, MUEVE) == ["calls a ROM routine that rom.asm does not have: $0E9B, from $9000"]
     assert check.problemas([], saltos, MUEVE, rom_propia=False) == []
 
 
