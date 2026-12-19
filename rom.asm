@@ -70,16 +70,8 @@ MEMBOT  equ $5C92
         org     $0E44
         jp      cl_line
 
-        org     $203C                   ; PR-STRING: BC letras desde DE, con RST $10 (fred)
-pr_string:
-        ld      a, b
-        or      c
-        dec     bc
-        ret     z
-        ld      a, (de)
-        inc     de
-        rst     $10
-        jr      pr_string
+        org     $203C
+        jp      pr_string
 
         org     $1601
         jp      chan_open
@@ -482,6 +474,17 @@ cl_line:
         dec     c
         jr      nz, .at
         ret
+
+; ---- PR-STRING: BC letras desde DE, con RST $10 ---------------------------------------------------------------------------------------
+pr_string:
+        ld      a, b
+        or      c
+        dec     bc
+        ret     z
+        ld      a, (de)
+        inc     de
+        rst     $10
+        jr      pr_string
 
 ; ---- RST $10: escribe A en la pantalla de arriba. Conserva BC, DE y HL ---------------------------------------------------------------
 print:  push    hl
