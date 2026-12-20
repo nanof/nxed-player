@@ -82,6 +82,9 @@ MEMBOT  equ $5C92
         org     $229B
         jp      border
 
+        org     $22B0                   ; tras la comprobacion de $22AA: A = fila ya contada desde arriba
+        jp      pixel
+
         org     $2D2B
         jp      stack_bc
 
@@ -375,6 +378,21 @@ hl_por_de:
         jr      nc, .bit
 .fin:   pop     de
         pop     bc
+        ret
+
+; ---- direccion de pantalla de un pixel: A = fila (0-191, desde arriba), C = columna. HL = direccion, A = bit (0 = el de la izquierda), B = fila
+pixel:  push    de
+        ld      d, a
+        ld      e, c
+        db      $ED, $94                ; PIXELAD
+        pop     de
+        ld      b, 2                    ; lo que tarda la del Spectrum: ver dev/rom_timing.py
+        djnz    $
+        ld      b, 0
+        nop
+        ld      b, a
+        ld      a, c
+        and     7
         ret
 
 ; ---- BORDER: A = color; tambien el atributo de las dos lineas de abajo ---------------------------------------------------------------

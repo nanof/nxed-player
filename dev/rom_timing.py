@@ -96,6 +96,12 @@ def main() -> None:
     for hl, de in ((0xC0, 0), (0xC0, 40), (0xC0, 255), (0x20, 90), (511, 12), (31, 8), (255, 257), (0, 9), (256, 256), (65535, 2)):
         a, b = corre(real, 0x30A9, hl=hl, de=de, bc=0x1234), corre(mia, 0x30A9, hl=hl, de=de, bc=0x1234)
         print(f"HL*DE {hl} * {de}: total {a[0]}/{b[0]}, {a[4]} / {b[4]} {'igual' if a[4] == b[4] else 'DISTINTO'}")
+    peor, mal = (0, 0), 0
+    for y in range(192):
+        for x in (0, 1, 7, 8, 100, 255):
+            a, b = corre(real, 0x22B0, a=y, bc=x), corre(mia, 0x22B0, a=y, bc=x)
+            peor, mal = (a[0], b[0]), mal + ((a[4], a[3].a) != (b[4], b[3].a))
+    print(f"PIXEL-ADD+6, 1152 puntos: total {peor[0]}/{peor[1]}, {mal} distintos")
     for hl, de in ((0x9B, 5), (0x1388, 1), (3, 10), (0, 10), (1, 10), (2, 7), (255, 4), (256, 4), (1000, 20)):
         a, b = corre(real, 0x3B5, hl=hl, de=de), corre(mia, 0x3B5, hl=hl, de=de)
         d = [[y - x for x, y in zip(r[1], r[1][1:])] for r in (a, b)]
