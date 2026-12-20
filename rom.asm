@@ -73,6 +73,9 @@ MEMBOT  equ $5C92
         org     $203C
         jp      pr_string
 
+        org     $15F2                   ; la misma letra que RST $10, sin pasar por el
+        jp      print
+
         org     $1601
         jp      chan_open
 
@@ -81,6 +84,9 @@ MEMBOT  equ $5C92
 
         org     $2D2B
         jp      stack_bc
+
+        org     $30A9
+        jp      hl_por_de
 
         org     $3828                   ; ghosts-n-goblins cae aqui por un fallo del original ($67F9: ret con un AF en la pila) y la ROM vuelve
         ret
@@ -346,6 +352,29 @@ stack_bc:
         ld      (hl), a
         inc     hl
         ld      (STKEND), hl
+        ret
+
+; ---- HL = HL * DE, sin signo. Conserva BC y DE; acarreo si no cabe en 16 bits (HL no vale) ----------------------------------------------
+hl_por_de:
+        push    bc
+        push    de
+        espera  23
+        ld      b, h
+        ld      c, l
+        ld      hl, 0
+.bit:   srl     b                       ; del bit 0 de BC hacia arriba, con DE doblandose
+        rr      c
+        jr      nc, .no
+        add     hl, de
+        jr      c, .fin
+.no:    ld      a, b
+        or      c
+        jr      z, .fin
+        sla     e
+        rl      d
+        jr      nc, .bit
+.fin:   pop     de
+        pop     bc
         ret
 
 ; ---- BORDER: A = color; tambien el atributo de las dos lineas de abajo ---------------------------------------------------------------

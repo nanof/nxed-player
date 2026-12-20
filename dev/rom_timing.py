@@ -65,7 +65,9 @@ def corre(r: bytes, dir_: int, a=0, hl=0, de=0, bc=0, pila=b"", teclas="", antes
             n.d.nx_step()
             t += n.d.t_t() - t0
     n.d.t_read64k(BUF)
-    return t, bordes, BUF.raw, c
+    cabe = not c.f & 1
+    regs = (c.h << 8 | c.l if cabe else "no cabe", c.d << 8 | c.e, c.b << 8 | c.c)
+    return t, bordes, BUF.raw, c, regs
 
 
 import ctypes  # noqa: E402
@@ -85,11 +87,15 @@ def main() -> None:
              ("STACK-BC", 0x2D2B, dict(bc=300)), ("letra A", 0x10, dict(a=65)), ("espacio", 0x10, dict(a=32)), ("letra col 31", 0x10, dict(a=65, antes=(22, 3, 31))),
              ("letra tras col 31", 0x10, dict(a=65, antes=(22, 3, 31, 66))), ("UDG", 0x10, dict(a=144)), ("bloque", 0x10, dict(a=131)),
              ("INK (orden)", 0x10, dict(a=16)), ("INK (valor)", 0x10, dict(a=5, antes=(16,))), ("AT (orden)", 0x10, dict(a=22)), ("AT fila", 0x10, dict(a=5, antes=(22,))),
-             ("AT columna", 0x10, dict(a=9, antes=(22, 5))), ("intro", 0x10, dict(a=13))]
+             ("AT columna", 0x10, dict(a=9, antes=(22, 5))), ("intro", 0x10, dict(a=13)),
+             ("letra A, $15F2", 0x15F2, dict(a=65))]
     for nombre, d, kw in casos:
         a, b = corre(real, d, **kw), corre(mia, d, **kw)
         dif = [x for x in range(0x4000, 0x5B00) if a[2][x] != b[2][x]]
         print(f"{nombre:20} real {a[0]:7}  propia {b[0]:7}  pantalla {'igual' if not dif else f'{len(dif)} bytes distintos: ${dif[0]:04X} {a[2][dif[0]]:02X} {b[2][dif[0]]:02X}'}")
+    for hl, de in ((0xC0, 0), (0xC0, 40), (0xC0, 255), (0x20, 90), (511, 12), (31, 8), (255, 257), (0, 9), (256, 256), (65535, 2)):
+        a, b = corre(real, 0x30A9, hl=hl, de=de, bc=0x1234), corre(mia, 0x30A9, hl=hl, de=de, bc=0x1234)
+        print(f"HL*DE {hl} * {de}: total {a[0]}/{b[0]}, {a[4]} / {b[4]} {'igual' if a[4] == b[4] else 'DISTINTO'}")
     for hl, de in ((0x9B, 5), (0x1388, 1), (3, 10), (0, 10), (1, 10), (2, 7), (255, 4), (256, 4), (1000, 20)):
         a, b = corre(real, 0x3B5, hl=hl, de=de), corre(mia, 0x3B5, hl=hl, de=de)
         d = [[y - x for x, y in zip(r[1], r[1][1:])] for r in (a, b)]

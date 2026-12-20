@@ -24,8 +24,8 @@ class SinEnsamblador(Exception):
 def sjasmplus() -> str | None:
     return os.environ.get("SJASMPLUS") or shutil.which("sjasmplus")
 
-ENTRADAS = {0x0010: "PRINT-A", 0x0038: "interrupcion", 0x028E: "KEY-SCAN", 0x03B5: "BEEPER", 0x03F8: "BEEP", 0x0D6B: "CLS", 0x0E44: "CL-LINE", 0x1601: "CHAN-OPEN", 0x203C: "PR-STRING",
-            0x229B: "BORDER", 0x2D2B: "STACK-BC", 0x3828: "RET (ghosts-n-goblins)"}
+ENTRADAS = {0x0010: "PRINT-A", 0x0038: "interrupcion", 0x028E: "KEY-SCAN", 0x03B5: "BEEPER", 0x03F8: "BEEP", 0x0D6B: "CLS", 0x0E44: "CL-LINE", 0x15F2: "PRINT-A-2", 0x1601: "CHAN-OPEN", 0x203C: "PR-STRING",
+            0x229B: "BORDER", 0x2D2B: "STACK-BC", 0x30A9: "HL-HL*DE", 0x3828: "RET (ghosts-n-goblins)"}
 CODIGO, FIN_RUTINAS = 0x0400, 0x0D6B      # donde rom.asm tiene el codigo
 FIN_CODIGO = 0x386E         # desde aqui hasta las letras, $FF: hay juegos que ponen ahi la tabla de IM 2
 
