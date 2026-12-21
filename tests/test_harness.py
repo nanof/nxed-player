@@ -328,3 +328,35 @@ def test_port_ff_switched_off_and_pages_read(tmp_path):
     n = fresh(tmp_path / "q.nex")
     n.run(2)
     assert [w[0] for w in n.warnings()] == ["apaga puertos internos"]
+
+
+def im2_nex(rewrite: bool) -> bytes:
+    """IM 2 of the Next (NR $C0 = 1, I = $81: the vector at $8116 points to EI; RETI at $8020) and a loop with EI; with `rewrite`,
+    the loop also writes NR $C0 again (what AY_NMI_WATCH does in the ports)."""
+    loop = bytes([0xED, 0x91, 0xC0, 0x01]) if rewrite else b""
+    code = bytearray(bytes([0xF3, 0x3E, 0x81, 0xED, 0x47, 0xED, 0x5E, 0xED, 0x91, 0xC0, 0x01]) + loop
+                     + bytes([0xFB, 0x18, 0xFD - len(loop)]))
+    code = code.ljust(0x20, b"\0") + bytes([0xFB, 0xED, 0x4D])
+    code = code.ljust(0x116, b"\0") + bytes([0x20, 0x80])
+    return synthetic_nex(bytes(code))
+
+
+def test_what_the_nmi_menu_leaves(tmp_path):
+    (tmp_path / "i.nex").write_bytes(im2_nex(False))
+    n = fresh(tmp_path / "i.nex")
+    n.run(2)
+    a = n.interrupts(); n.run(20)
+    assert n.interrupts() - a == 20                             # one a frame
+    n.nmi(4)
+    assert n.cpu.iff1 == n.cpu.iff2 == 0
+    a = n.interrupts(); n.run(20)
+    assert n.interrupts() - a == 5                              # one every 4 frames
+    n.nmi(255)
+    a = n.interrupts(); n.run(20)
+    assert n.interrupts() - a == 0
+    (tmp_path / "r.nex").write_bytes(im2_nex(True))             # writing NR $C0 wakes the controller up
+    n = fresh(tmp_path / "r.nex")
+    n.run(2)
+    n.nmi(255)
+    a = n.interrupts(); n.run(20)
+    assert n.interrupts() - a == 19                             # all but the first: it was already lost when the loop wrote NR $C0

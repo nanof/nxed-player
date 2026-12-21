@@ -129,6 +129,7 @@ void nx_nextreg(uint8_t r, uint8_t v) {
         N.cop_wr = (N.cop_wr & 0xFF) | (v & 7) << 8; k = v >> 6;
         if (k != N.cop_mode) { if (k & 1) N.cop_pc = 0; N.cop_mode = (uint8_t)k; N.cop_t = N.t; }
         return;
+    case 0xC0: N.int_nmi = 0; break;     /* reescribirlo despierta el controlador que deja el menu NMI */
     case 0x69:
         nx_video_to(N.t);
         N.l2port = (N.l2port & ~2) | (v >> 6 & 2);
@@ -390,7 +391,7 @@ void nx_frame(void) {
     B(cop0) = (N.lines - 248) * N.line_cyc;
     nx_video_frame(); nx_audio_frame();
     N.frame++;
-    N.im2_pend = 1;
+    N.im2_pend = !N.int_nmi || (N.int_nmi != 255 && N.frame % N.int_nmi == 0);
 #ifdef NX_TRACE
     }
 #endif

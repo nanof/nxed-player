@@ -56,6 +56,7 @@ typedef struct {
     uint8_t spr_idx, spr_byte, spr_nr; uint16_t spr_pidx;
     uint8_t cop[2048], cop_mode; uint16_t cop_wr, cop_pc; int32_t cop_t;
     uint8_t im2_pend;
+    uint8_t int_nmi;            /* tras el menu NMI: la IM 2 de la Next solo cada int_nmi fotogramas (255: ninguna) hasta escribir NR $C0 */
     uint16_t dma_a, dma_b, dma_len, dma_ra, dma_rb;
     uint8_t dma_dir, dma_ma, dma_mb, dma_ca, dma_cb, dma_follow[8], dma_nf, dma_if;
     Ay ay[3]; uint8_t aysel, aypan[3];

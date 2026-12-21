@@ -45,6 +45,8 @@ t_clear_breaks
 t_poke
 t_poke_phys
 t_set_cpu
+t_int_count
+t_nmi
 t_state_size
 t_save
 t_load

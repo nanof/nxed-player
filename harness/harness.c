@@ -55,8 +55,9 @@ static void record(uint16_t pc, uint8_t kind) {
     hist[i].pc = pc; hist[i].page = N.mmu[pc >> 13]; hist[i].kind = kind; hist[i].f = N.frame;
 }
 static void on_instr(void) { if (tracing_rom) trace_rom(); if (history_on) record(N.cpu.pc, 0); }
-static void on_interrupt(uint16_t pc) { record(pc, 1); }
-static void hook_up(void) { nx_on_instr = tracing_rom || history_on ? on_instr : 0; nx_on_int = history_on ? on_interrupt : 0; }
+static uint32_t n_ints;                                         /* interrupts taken, for t_int_count */
+static void on_interrupt(uint16_t pc) { n_ints++; if (history_on) record(pc, 1); }
+static void hook_up(void) { nx_on_instr = tracing_rom || history_on ? on_instr : 0; nx_on_int = on_interrupt; }
 void t_trace_rom(int on) { tracing_rom = on; hook_up(); njumps = 0; prev_pc = 0x8000; }
 void t_history(int on) { history_on = on; nhist = 0; hook_up(); }
 int t_history_read(uint8_t *b, int n) {                         /* the last n, oldest first; 8 bytes each */
@@ -244,6 +245,10 @@ void t_clear_breaks(void) {
 void t_poke(int a, int v) { uint8_t g = nx_hooks; nx_hooks = 0; nx_wr((uint16_t)a, (uint8_t)v); nx_hooks = g; }
 void t_poke_phys(int page, int a, int v) { N.ram[page * 8192 + (a & 8191)] = (uint8_t)v; }
 void t_set_cpu(const Cpu *c) { N.cpu = *c; }
+uint32_t t_int_count(void) { hook_up(); return n_ints; }          /* interrupts taken so far (the CPU accepted them) */
+/* What the NextZXOS NMI menu leaves on return (measured in JNext): DI, and the Next interrupt controller only gives the IM 2 one every
+   k frames (255: none) until NR $C0 is written again; k = 0, only the DI. Only the IM 2 of the Next (NR $C0 bit 0): the ULA pulse is untouched. */
+void t_nmi(int k) { N.cpu.iff1 = N.cpu.iff2 = 0; N.int_nmi = (uint8_t)k; }
 
 /* The whole state, also in the middle of a frame: nx_state's, what the frame loop carries, and the picture and sound of the current frame */
 #define T_IMG (NX_W * NX_H * 4)

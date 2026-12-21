@@ -60,7 +60,7 @@ class Core:
         for n in ("nx_pixels", "nx_audio", "nx_state", "t_rom_exec", "t_rom_read", "t_nr", "t_mmu", "t_ram", "t_palettes", "t_sprites",
                   "t_patterns", "t_copper", "t_clips", "t_palette_writers", "t_page_reads"):
             getattr(d, n).restype = C.c_void_p
-        d.t_image_crc.restype = d.t_state_size.restype = d.nx_state_size.restype = C.c_uint32
+        d.t_image_crc.restype = d.t_state_size.restype = d.nx_state_size.restype = d.t_int_count.restype = C.c_uint32
         d.t_warnings.restype = C.c_char_p
         d.t_cpu.restype = C.POINTER(Cpu)
         d.nx_fps.restype = C.c_double
@@ -308,6 +308,16 @@ class Core:
         self.d.t_zone_info(r)
         return {"page": r[0], "offset": r[1], "zone": ZONES[r[2]], "writer": ZONES[r[3]], "stack": bool(r[4]), "sp": r[5],
                 "pc_page": r[6]}
+
+    def nmi(self, every: int = 4) -> None:
+        """Leave what the NextZXOS NMI menu leaves on return (measured in JNext): DI (IFF1 = IFF2 = 0) and the Next interrupt
+        controller giving the IM 2 interrupt (NR $C0 bit 0) only every `every` frames, 255 none, until NR $C0 is written again;
+        0, only the DI. The ULA pulse (NR $C0 bit 0 = 0) is not touched."""
+        self.d.t_nmi(int(every))
+
+    def interrupts(self) -> int:
+        """Interrupts the CPU has taken so far (a running count: subtract two readings)."""
+        return self.d.t_int_count()
 
     def record_page_reads(self, on: bool = True) -> None:
         """Mark each 8K RAM page read from now on, as data or as code, through the MMU (clears what was marked). Reads through the
