@@ -1,6 +1,7 @@
 """Turn a ZX Spectrum Next .nex into games that run anywhere, each one a single file:
 
     <id>.exe        Windows 10/11, 64-bit; double click, nothing to install
+    <id>-windows.zip  the same .exe zipped, to share it (browsers and some antivirus distrust a bare .exe)
     <id>.html       any modern browser (Windows, Mac, Linux, phones), also offline
     <id>-itch.zip   only with an [itch] section: index.html ready to upload as an itch.io HTML game
 
@@ -139,6 +140,14 @@ def exe(cfg: dict, nex: bytes, rom: bytes, out: Path) -> Path | None:
     return destino
 
 
+def comprime(exe_: Path) -> Path:
+    """<id>-windows.zip con el .exe dentro: un .exe suelto descargado asusta a navegadores y antivirus."""
+    zp = exe_.with_name(exe_.stem + "-windows.zip")
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.write(exe_, exe_.name)
+    return zp
+
+
 def pagina(cfg: dict, nex: bytes, rom: bytes, itch: dict | None) -> str:
     b64 = lambda d: base64.b64encode(zlib.compress(d, 9)).decode()
     js = lambda v: json.dumps(v, ensure_ascii=False).replace("</", "<\\/")
@@ -185,6 +194,8 @@ def main() -> None:
     out = a.out or a.nex.resolve().parent
     out.mkdir(parents=True, exist_ok=True)
     hechos = [exe(cfg, nex, rom, out)]
+    if hechos[0]:
+        hechos.append(comprime(hechos[0]))
     if (BUILD / "core.wasm").is_file():
         web = out / f"{cfg['id']}.html"
         web.write_text(pagina(cfg, nex, rom, None), encoding="utf-8", newline="\n")

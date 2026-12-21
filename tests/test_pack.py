@@ -94,3 +94,13 @@ def test_demo_de_punta_a_punta(tmp_path):
     exe, datos = (tmp_path / "demo.exe").read_bytes(), (tmp_path / "demo.nex").read_bytes()
     assert exe[-256:-256 + 12] == b"NXED-PACK-1\0" and exe[-256 - len(datos):-256] == datos
     assert "NXED Player demo" in (tmp_path / "demo.html").read_text(encoding="utf-8")
+
+
+def test_zip_del_exe(tmp_path):
+    import zipfile
+    e = tmp_path / "demo.exe"
+    e.write_bytes(b"MZ" + bytes(range(256)) * 40)
+    zp = pack.comprime(e)
+    assert zp.name == "demo-windows.zip"
+    with zipfile.ZipFile(zp) as z:
+        assert z.namelist() == ["demo.exe"] and z.read("demo.exe") == e.read_bytes()

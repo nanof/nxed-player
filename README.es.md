@@ -9,6 +9,7 @@ NXED Player toma un fichero `.nex` y lo convierte en:
 | | |
 |---|---|
 | `juego.exe` | Windows 10 y 11 (64 bits). Doble clic y a jugar: sin instalar nada, unos 150 KB más el juego. |
+| `juego-windows.zip` | El mismo `.exe` comprimido: el que conviene compartir o subir, porque navegadores y algunos antivirus desconfían de un `.exe` suelto. |
 | `juego.html` | Cualquier navegador actual: Windows, Mac, Linux, Android, iPhone. Un solo fichero, funciona sin conexión y con mandos táctiles en el móvil. |
 | `juego-itch.zip` | Opcional: la página lista para subirla a itch.io como juego HTML, con botón de descarga. |
 
@@ -117,7 +118,9 @@ Hay una partida guardada por juego, en `%LOCALAPPDATA%\NXED` o en el almacén de
 nueva del juego empieza de cero.
 
 El `.exe` no va firmado: la primera vez que alguien abre uno descargado, Windows SmartScreen avisa («Más información» → «Ejecutar de todas
-formas»). Firmarlo requiere un certificado de firma de código propio.
+formas»). Firmarlo requiere un certificado de firma de código propio. Algún antivirus también puede
+marcarlo (es un falso positivo: un programa sin firmar con el juego pegado al final); comparte el `-windows.zip` y, si pasa, envía el
+fichero al fabricante del antivirus como falso positivo.
 
 ## Revisar un juego
 

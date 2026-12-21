@@ -9,6 +9,7 @@ NXED Player takes a `.nex` file and turns it into:
 | | |
 |---|---|
 | `game.exe` | Windows 10 and 11 (64-bit). Double click and play: nothing to install, about 150 KB plus the game. |
+| `game-windows.zip` | The same `.exe` zipped: the one to share or upload, since browsers and some antivirus programs distrust a bare `.exe`. |
 | `game.html` | Any modern browser: Windows, Mac, Linux, Android, iPhone. One file, works offline, with touch controls on phones. |
 | `game-itch.zip` | Optional: the page ready to upload to itch.io as an HTML game, with a download button. |
 
@@ -122,7 +123,9 @@ again, on Windows, in the browser or in the [harness](docs/development.md#tracks
 only plays in the same `.nex` (and the same ROM).
 
 The `.exe` is not signed, so the first time someone opens one they downloaded, Windows SmartScreen shows a warning ("More info" → "Run
-anyway"). Signing it needs a code-signing certificate of your own.
+anyway"). Signing it needs a code-signing certificate of your own. Some antivirus programs may also flag it
+(a false positive: it is an unsigned program with the game appended); share the `-windows.zip` and, if it happens, report the file to
+the antivirus maker as a false positive.
 
 ## Checking a game
 
