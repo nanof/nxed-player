@@ -117,7 +117,7 @@ def test_filtros_crt_del_exe(tmp_path):
     subprocess.run([exe, "--test", "50", str(tmp_path / "t.bin")], check=True, timeout=60)
     orig = (tmp_path / "t.bin").read_bytes()[:320 * 256 * 4]
     vistas = []
-    for f in range(6):
+    for f in range(7):
         subprocess.run([exe, "--look", "50", str(f), "640", "512", str(tmp_path / "l.bin")], check=True, timeout=60)
         d = (tmp_path / "l.bin").read_bytes()
         assert len(d) == 640 * 512 * 4 + 8
@@ -127,7 +127,8 @@ def test_filtros_crt_del_exe(tmp_path):
     luz = lambda b, y: sum(b[y * 640 * 4:(y + 1) * 640 * 4])
     for f in (1, 2, 3, 4):
         assert sum(luz(vistas[f], y) for y in range(0, 512, 2)) > sum(luz(vistas[f], y) for y in range(1, 512, 2))
-    assert vistas[5] == vistas[0]                     # Sharp a escala entera: el escalado de siempre
+    sin_alfa = lambda b: bytes(v for i, v in enumerate(b) if i % 4 != 3)
+    assert sin_alfa(vistas[5]) == sin_alfa(vistas[0])  # Sharp a escala entera: el escalado de siempre (el alfa no se ve)
     w, h = 1792, 1434                                   # Sharp a 5,6x: cada punto entre los cuatro pixeles de origen que lo rodean
     subprocess.run([exe, "--look", "50", "5", str(w), str(h), str(tmp_path / "l.bin")], check=True, timeout=60)
     sh = (tmp_path / "l.bin").read_bytes()
@@ -136,6 +137,13 @@ def test_filtros_crt_del_exe(tmp_path):
             sx, sy = (x + .5) * 320 / w - .5, (y + .5) * 256 / h - .5
             vec = [rgb(orig, min(max(int(sx) + i, 0), 319), min(max(int(sy) + j, 0), 255), 320) for i in (0, 1) for j in (0, 1)]
             assert all(min(v[c] for v in vec) - 1 <= rgb(sh, x, y, w)[c] <= max(v[c] for v in vec) + 1 for c in range(3)), (x, y)
+    px = lambda x, y: rgb(orig, min(max(x, 0), 319), min(max(y, 0), 255), 320)     # Scale2x a 2x: EPX tal cual
+    for y in range(0, 256, 3):
+        for x in range(0, 320, 2):
+            e, b, h_, d, f = px(x, y), px(x, y - 1), px(x, y + 1), px(x - 1, y), px(x + 1, y)
+            quiere = [d if d == b != f and d != h_ else e, f if b == f != d and f != h_ else e,
+                      d if d == h_ != b and h_ != f else e, f if h_ == f != d and b != f else e]
+            assert [rgb(vistas[6], 2 * x + i, 2 * y + j, 640) for j in (0, 1) for i in (0, 1)] == quiere, (x, y)
     subprocess.run([exe, "--look", "50", "3", "1280", "1024", str(tmp_path / "l.bin")], check=True, timeout=60)      # curva desde 2x
     tv = (tmp_path / "l.bin").read_bytes()
     assert rgb(tv, 0, 0, 1280) == b"\0\0\0" and rgb(tv, 1279, 1023, 1280) == b"\0\0\0"

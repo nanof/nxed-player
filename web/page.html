@@ -54,7 +54,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #00dbff; }
   <input type="file" id="file" accept=".nxr" hidden>
   <a id="download" target="_blank" rel="noopener" hidden>Download</a>
   <select id="filter" title="Screen filter" aria-label="Screen filter"><option value="0">No filter</option><option value="1">CRT Scanlines</option>
-    <option value="2">CRT Soft Scanlines</option><option value="3">CRT TV</option><option value="4">CRT PC Monitor</option><option value="5">Sharp</option></select>
+    <option value="2">CRT Soft Scanlines</option><option value="3">CRT TV</option><option value="4">CRT PC Monitor</option><option value="5">Sharp</option><option value="6">Scale2x</option></select>
   <button id="sound">Sound: on</button><button id="fullscreen">Full screen</button>
 </div>
 <script type="text/plain" id="d-wasm">@WASM@</script>
@@ -77,7 +77,7 @@ let startSeq = -1, played = 0;                     // frames played: the downloa
 const canvas = $("screen");
 
 // The screen: WebGL, with the CRT filters of windows/main.c (same numbers); a plain 2D canvas, without filters, where there is no WebGL
-const GAIN = [1, 1.2, 1.12, 1.6, 1.15, 1], MASK = [1, 1, 1, .8, .85, 1], SHARP = 5;
+const GAIN = [1, 1.2, 1.12, 1.6, 1.15, 1, 1], MASK = [1, 1, 1, .8, .85, 1, 1], SHARP = 5, SCALE2X = 6;
 const SHADER = `precision highp float;
 uniform sampler2D t; uniform vec2 size; uniform float f, fade, bend, gain, mask;
 float scan(float y) {                              // y: where in its source row, 0 top .. 1 bottom
@@ -94,11 +94,31 @@ float axis(float i, float n, float src, out float a) {      // sharp bilinear: w
   float m = floor(t) + (c - clamp(c, -region, region)) * k, q = floor(m);
   a = m - q; return q;
 }
+bool same(vec3 a, vec3 b) { return all(equal(a, b)); }
+vec3 epx(vec3 e, vec3 b, vec3 h, vec3 d, vec3 f, vec2 s) {      // Scale2x: which of the four new pixels s is
+  if (s.x < .5 && s.y < .5) return same(d, b) && !same(b, f) && !same(d, h) ? d : e;
+  if (s.y < .5) return same(b, f) && !same(b, d) && !same(f, h) ? f : e;
+  if (s.x < .5) return same(d, h) && !same(d, b) && !same(h, f) ? d : e;
+  return same(h, f) && !same(d, h) && !same(b, f) ? f : e;
+}
+vec3 up1(vec2 q) {                                 // the screen after one Scale2x, at q
+  q = clamp(q, vec2(0.0), vec2(639.0, 511.0));
+  vec2 p = floor(q / 2.0);
+  return epx(at(p), at(p - vec2(0.0, 1.0)), at(p + vec2(0.0, 1.0)), at(p - vec2(1.0, 0.0)), at(p + vec2(1.0, 0.0)), q - 2.0 * p);
+}
+vec3 up2(vec2 r) {                                 // after two
+  r = clamp(r, vec2(0.0), vec2(1279.0, 1023.0));
+  vec2 q = floor(r / 2.0);
+  return epx(up1(q), up1(q - vec2(0.0, 1.0)), up1(q + vec2(0.0, 1.0)), up1(q - vec2(1.0, 0.0)), up1(q + vec2(1.0, 0.0)), r - 2.0 * q);
+}
+vec3 src(vec2 p, float up) { return up == 0.0 ? at(p) : up == 1.0 ? up1(p) : up2(p); }
 void main() {
-  if (f == 5.0) {                                  // Sharp: the nearest whole scale, then smooths only that last step
-    float ax, ay, x0 = axis(floor(gl_FragCoord.x), size.x, 320.0, ax), y0 = axis(floor(size.y - gl_FragCoord.y), size.y, 256.0, ay);
-    vec2 p0 = max(vec2(x0, y0), 0.0), p1 = min(vec2(x0, y0) + 1.0, vec2(319.0, 255.0));
-    gl_FragColor = vec4(mix(mix(at(p0), at(vec2(p1.x, p0.y)), ax), mix(at(vec2(p0.x, p1.y)), at(p1), ax), ay), 1.0);
+  if (f == 5.0 || f == 6.0) {                      // Sharp: the nearest whole scale, then smooths only that last step; Scale2x first
+    float up = f == 5.0 ? 0.0 : size.y / 256.0 >= 4.0 ? 2.0 : 1.0, k = pow(2.0, up), ax, ay;
+    vec2 n = vec2(320.0, 256.0) * k;
+    float x0 = axis(floor(gl_FragCoord.x), size.x, n.x, ax), y0 = axis(floor(size.y - gl_FragCoord.y), size.y, n.y, ay);
+    vec2 p0 = max(vec2(x0, y0), 0.0), p1 = min(vec2(x0, y0) + 1.0, n - 1.0);
+    gl_FragColor = vec4(mix(mix(src(p0, up), src(vec2(p1.x, p0.y), up), ax), mix(src(vec2(p0.x, p1.y), up), src(p1, up), ax), ay), 1.0);
     return;
   }
   vec2 o = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y), uv = o / size;
@@ -335,7 +355,7 @@ if (ITCH) {
 
 function fit() {
   const r = $("frame").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / W, r.height * q / H);
-  const z = (e >= 2 && filter !== SHARP ? Math.floor(e) : e) / q;      // at a whole number of screen pixels if it fits; Sharp fills
+  const z = (e >= 2 && filter !== SHARP && filter !== SCALE2X ? Math.floor(e) : e) / q;      // at a whole number of screen pixels if it fits; Sharp fills
   canvas.style.width = W * z + "px"; canvas.style.height = H * z + "px";
   view.size(Math.round(W * z * q), Math.round(H * z * q));
 }

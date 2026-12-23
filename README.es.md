@@ -112,7 +112,7 @@ cualquiera de los dos.
 | Guardar / cargar partida | F5 / F9 | botones |
 | Pantalla completa | F11 o Alt+Intro (Esc sale) | botón |
 | Llenar la ventana sin escala entera | F8 | solo, si no cabe a 2× |
-| Filtro de imagen: CRT Scanlines, CRT Soft Scanlines, CRT TV, CRT PC Monitor, Sharp (llena la pantalla con todos los píxeles del mismo ancho) | F7 o botón derecho (se recuerda) | el menú de la barra (se recuerda) |
+| Filtro de imagen: CRT Scanlines, CRT Soft Scanlines, CRT TV, CRT PC Monitor, Sharp (llena la pantalla con todos los píxeles del mismo ancho), Scale2x (redondea las diagonales del pixel art) | F7 o botón derecho (se recuerda) | el menú de la barra (se recuerda) |
 | Reiniciar / pausa | F12 / Pausa | botón / cambiar de ventana |
 
 Hay una partida guardada por juego, en `%LOCALAPPDATA%\NXED` o en el almacén del navegador. Solo se carga en el mismo `.nex`: una versión

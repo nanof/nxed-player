@@ -263,11 +263,35 @@ static void audio_push(const int16_t *p, int n) {
 
 /* --- CRT filters: the same numbers as the shader in web/page.html. Tables made when the size or the filter changes, then per pixel:
    source pixel (or black) and a gain per channel. Scanlines follow the rows of the Next screen, not the rows of the window, and fade out below 2x --- */
-#define FILTERS 6
+#define FILTERS 7
 #define SHARP 5                                 /* fills the window: the nearest whole scale, then smooths only that last step */
-static const wchar_t *filter_names[FILTERS] = {L"No filter", L"CRT Scanlines", L"CRT Soft Scanlines", L"CRT TV", L"CRT PC Monitor", L"Sharp"};
-static const float filter_gain[FILTERS] = {1, 1.20f, 1.12f, 1.60f, 1.15f, 1}, filter_mask[FILTERS] = {1, 1, 1, 0.80f, 0.85f, 1};
+#define SCALE2X 6                               /* Scale2x (EPX), twice from 4x, then as Sharp */
+static const wchar_t *filter_names[FILTERS] = {L"No filter", L"CRT Scanlines", L"CRT Soft Scanlines", L"CRT TV", L"CRT PC Monitor", L"Sharp", L"Scale2x"};
+static const float filter_gain[FILTERS] = {1, 1.20f, 1.12f, 1.60f, 1.15f, 1, 1}, filter_mask[FILTERS] = {1, 1, 1, 0.80f, 0.85f, 1, 1};
 static int sharp_j[2][8192], sharp_a[2][8192]; /* per column and per row: first source pixel and how much of the next one, 0..256 */
+static int sharp_w, sharp_h;                    /* the size of the image Sharp reads: the screen, or Scale2x of it */
+static uint32_t *sharp_rows; static SIZE_T sharp_rows_n;   /* that image already stretched across */
+static uint32_t blend(uint32_t p, uint32_t q, uint32_t a) {    /* a: 0..256 of q; red and blue at once, then green */
+    uint32_t rb = ((p & 0xFF00FF) * (256 - a) + (q & 0xFF00FF) * a + 0x800080) >> 8 & 0xFF00FF;
+    uint32_t g = ((p & 0xFF00) * (256 - a) + (q & 0xFF00) * a + 0x8000) >> 8 & 0xFF00;
+    return rb | g;
+}
+static uint32_t up1[NX_W * NX_H * 4], up2[NX_W * NX_H * 16];
+static void scale2x(const uint32_t *s, int w, int h, uint32_t *o) {
+    int x, y;
+#define SAME(a, b) ((((a) ^ (b)) & 0xFFFFFF) == 0)
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            uint32_t e = s[y * w + x], b = s[max(y - 1, 0) * w + x], hh = s[min(y + 1, h - 1) * w + x], d = s[y * w + max(x - 1, 0)], f = s[y * w + min(x + 1, w - 1)];
+            uint32_t *q = o + 2 * y * 2 * w + 2 * x;
+            if (SAME(b, hh) || SAME(d, f)) { q[0] = q[1] = q[2 * w] = q[2 * w + 1] = e; continue; }     /* no corner to round */
+            q[0] = SAME(d, b) && !SAME(b, f) && !SAME(d, hh) ? d : e;
+            q[1] = SAME(b, f) && !SAME(b, d) && !SAME(f, hh) ? f : e;
+            q[2 * w] = SAME(d, hh) && !SAME(d, b) && !SAME(hh, f) ? d : e;
+            q[2 * w + 1] = SAME(hh, f) && !SAME(d, hh) && !SAME(b, f) ? f : e;
+        }
+#undef SAME
+}
 static void sharp_axis(int n, int src, int *j, int *a) {
     float scale = (float)n / src; int k = scale < 1 ? 1 : (int)scale, i, q; float region = 0.5f - 0.5f / k;
     for (i = 0; i < n; i++) {                   /* sharp bilinear: whole pixels stay solid, only their edges blend */
@@ -299,9 +323,16 @@ static int filter_tables(int f, int w, int h) {
         if (!map || !weight || !filtered) { map_f = -1; map_w = map_h = 0; return 0; }
         map_w = w; map_h = h;
     }
-    if (f == SHARP) {
+    if (f == SHARP || f == SCALE2X) {
+        int up = f == SHARP ? 0 : sy >= 4 ? 2 : 1;
         if (w > 8192 || h > 8192) { map_f = -1; return 0; }
-        sharp_axis(w, NX_W, sharp_j[0], sharp_a[0]); sharp_axis(h, NX_H, sharp_j[1], sharp_a[1]);
+        sharp_w = NX_W << up; sharp_h = NX_H << up;
+        if ((SIZE_T)sharp_h * w > sharp_rows_n) {
+            if (sharp_rows) HeapFree(GetProcessHeap(), 0, sharp_rows);
+            sharp_rows_n = (SIZE_T)sharp_h * w; sharp_rows = HeapAlloc(GetProcessHeap(), 0, sharp_rows_n * 4);
+            if (!sharp_rows) { sharp_rows_n = 0; map_f = -1; return 0; }
+        }
+        sharp_axis(w, sharp_w, sharp_j[0], sharp_a[0]); sharp_axis(h, sharp_h, sharp_j[1], sharp_a[1]);
         map_f = f;
         return 1;
     }
@@ -329,20 +360,26 @@ static int filter_tables(int f, int w, int h) {
 }
 static void filter_apply(const uint32_t *px) {
     const uint32_t *s = px; int i, n = map_w * map_h;
-    if (map_f == SHARP) {
-        int x, y, c, x0, x1, y0, y1, ax, ay;
-        for (y = 0, i = 0; y < map_h; y++) {
-            y0 = sharp_j[1][y]; y1 = min(y0 + 1, NX_H - 1); y0 = max(y0, 0); ay = sharp_a[1][y];
-            for (x = 0; x < map_w; x++, i++) {
-                uint32_t p00, p01, p10, p11, o = 0, top, bot;
-                x0 = sharp_j[0][x]; x1 = min(x0 + 1, NX_W - 1); x0 = max(x0, 0); ax = sharp_a[0][x];
-                p00 = px[y0 * NX_W + x0]; p01 = px[y0 * NX_W + x1]; p10 = px[y1 * NX_W + x0]; p11 = px[y1 * NX_W + x1];
-                for (c = 0; c < 24; c += 8) {
-                    top = (p00 >> c & 255) * (256 - ax) + (p01 >> c & 255) * ax; bot = (p10 >> c & 255) * (256 - ax) + (p11 >> c & 255) * ax;
-                    o |= (top * (256 - ay) + bot * ay + 32768) >> 16 << c;
-                }
-                filtered[i] = o;
+    if (map_f == SHARP || map_f == SCALE2X) {
+        int x, y, x0, x1, y0, y1, ay, sw = sharp_w, w = map_w;
+        uint32_t *t;
+        if (sharp_w > NX_W) { scale2x(px, NX_W, NX_H, up1); s = up1; }
+        if (sharp_w > NX_W * 2) { scale2x(up1, NX_W * 2, NX_H * 2, up2); s = up2; }
+        for (y = 0, t = sharp_rows; y < sharp_h; y++)     /* across, every row of the image */
+            for (x = 0; x < w; x++, t++) {
+                const uint32_t *r = s + y * sw; int ax = sharp_a[0][x];
+                x0 = sharp_j[0][x]; x1 = min(x0 + 1, sw - 1); x0 = max(x0, 0);
+                *t = ax ? blend(r[x0], r[x1], ax) : r[x0];
             }
+        for (y = 0, i = 0; y < map_h; y++, i += w) {        /* then down; a row like the one above is copied */
+            const uint32_t *a, *b;
+            y0 = sharp_j[1][y]; y1 = min(y0 + 1, sharp_h - 1); y0 = max(y0, 0); ay = sharp_a[1][y];
+            if (y && y0 == max(sharp_j[1][y - 1], 0) && ay == sharp_a[1][y - 1] && (ay == 0 || y1 == min(sharp_j[1][y - 1] + 1, sharp_h - 1))) {
+                memcpy(filtered + i, filtered + i - w, w * 4); continue;
+            }
+            a = sharp_rows + (SIZE_T)y0 * w; b = sharp_rows + (SIZE_T)y1 * w;
+            if (!ay) memcpy(filtered + i, a, w * 4);
+            else for (x = 0; x < w; x++) filtered[i + x] = blend(a[x], b[x], ay);
         }
         return;
     }
@@ -398,7 +435,7 @@ static void paint(HDC dc) {
     RECT r; int w, h, e, dw, dh, x, y;
     GetClientRect(window, &r); w = r.right; h = r.bottom;
     e = min(w / NX_W, h / NX_H);
-    if (e < 1 || fill || filter == SHARP) { dw = min(w, h * NX_W / NX_H); dh = dw * NX_H / NX_W; } else { dw = NX_W * e; dh = NX_H * e; }
+    if (e < 1 || fill || filter == SHARP || filter == SCALE2X) { dw = min(w, h * NX_W / NX_H); dh = dw * NX_H / NX_W; } else { dw = NX_W * e; dh = NX_H * e; }
     x = (w - dw) / 2; y = (h - dh) / 2;
     if (filter && filter_tables(filter, dw, dh)) {
         bi.h.biWidth = dw; bi.h.biHeight = -dh;
@@ -496,6 +533,7 @@ static int run_look(int n, int f, int w, int h, const wchar_t *path) {
     if (f < 0 || f >= FILTERS || w < 1 || h < 1) return 2;
     while (n-- > 0) nx_frame();
     if (!filter_tables(f, w, h)) return 3;
+    filter_apply((const uint32_t *)nx_pixels());       /* once to warm up the memory, then timed as in a game */
     QueryPerformanceFrequency(&q); QueryPerformanceCounter(&a);
     filter_apply((const uint32_t *)nx_pixels());
     QueryPerformanceCounter(&b);
