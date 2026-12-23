@@ -294,14 +294,32 @@ function frame() {
   const f = ctx.createBufferSource();
   f.buffer = b; f.connect(gain); f.start(next); next += n / RATE;
 }
-function loop() {
+// The game's frames go by the refreshes of the screen, at a steady pace, so each image stays on screen a whole number of them,
+// always the same pattern (at 144 Hz, 3 3 3 ... 2); the sound only nudges it, one frame now and then (the clocks drift a little)
+let clock = 0, last = 0, due = 0, least = 1, since = 0, refresh = 0;
+const gaps = [];
+function loop(now) {
   if (!running) return;
   requestAnimationFrame(loop);
-  if (ctx.state !== "running") return;
-  const t = ctx.currentTime;
+  if (ctx.state !== "running") { last = 0; return; }
+  const t = ctx.currentTime, period = 1000 / X.nx_fps(), dt = last ? now - last : 0;
+  last = now;
+  if (dt > 0 && dt < 100) { gaps.push(dt); if (gaps.length > 31) gaps.shift(); }
+  const vs = gaps.length ? [...gaps].sort((a, b) => a - b)[gaps.length >> 1] : 1000 / 60, n = Math.max(1, Math.round(dt / vs));
+  if (gaps.length < 31 || Math.abs(refresh - vs) > vs * .02) refresh = vs;      // the refresh, measured over many of them
+  if (gaps.length >= 31 && dt > 0 && dt < 200 && Math.abs(dt - n * vs) < vs / 4) {
+    refresh += (dt / n - refresh) * .002;
+    clock += n * refresh;                            // counts refreshes, without the jitter of their times
+  } else if (dt > 0 && dt < 200) clock += dt;
   if (next < t) next = t + .02;                     // it ran out of sound (tab stopped): go on from now
+  if (!due || clock - due > 250) due = clock;
   let done = 0;
-  while (next - t < .06 && done < 5) { frame(); done++; }
+  while (clock + refresh / 2 >= due && done < 8) { frame(); done++; due += period; }      // decided halfway between two refreshes
+  least = Math.min(least, next - t);
+  if (clock - since > 1000 && least < .04 && done < 8) { frame(); done++; least = 1; since = clock; }      // a little short of sound
+  else if (next - t < .02 + dt * .0012) while (next - t < Math.min(.25, .03 + dt * .0015) && done < 12) { frame(); done++; }      // about to run dry: the screen's clock lags (a throttled page), enough sound until the next refresh
+  else if (next - t > .3) due += period;                // far too much waiting (a slow or stalled screen): drain it now
+  else if (clock - since > 1000) { if (least > .08) due += period; least = 1; since = clock; }                         // too much waiting
   if (done) view.show(new Uint8Array(mem.buffer, X.nx_pixels(), W * H * 4));
 }
 async function begin() {
@@ -310,8 +328,8 @@ async function begin() {
     ctx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: RATE, latencyHint: "interactive"});
     gain = ctx.createGain(); gain.connect(ctx.destination); gain.gain.value = muted ? 0 : 1;
   }
-  running = true; $("start").hidden = true; next = 0;
-  loop();
+  running = true; $("start").hidden = true; next = 0; due = 0; last = 0;
+  requestAnimationFrame(loop);
   await ctx.resume();
 }
 function pause() {

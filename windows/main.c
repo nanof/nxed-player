@@ -429,6 +429,35 @@ static void filter_menu(HWND v, int x, int y) {
     if (c >= 100) set_filter(c - 100);
 }
 
+/* --- the screen's refresh: each image is drawn just after one, so it stays on screen a whole number of refreshes, always the
+   same pattern (at 144 Hz, 3 3 3 ... 2). D3DKMT from gdi32, without Direct3D; where it fails, the old timer --- */
+typedef struct { HDC dc; UINT adapter; LUID luid; UINT source; } KmtOpen;
+typedef struct { UINT adapter, device, source; } KmtWait;
+static LONG (APIENTRY *kmt_open)(KmtOpen *), (APIENTRY *kmt_wait)(const KmtWait *), (APIENTRY *kmt_close)(const UINT *);
+static KmtWait vblank; static HMONITOR vblank_monitor; static int vblank_ok;
+static int wait_vblank(void) {
+    HMONITOR mon = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    if (!kmt_open) {
+        HMODULE g = GetModuleHandleW(L"gdi32.dll");
+        kmt_open = (LONG (APIENTRY *)(KmtOpen *))GetProcAddress(g, "D3DKMTOpenAdapterFromHdc");
+        kmt_wait = (LONG (APIENTRY *)(const KmtWait *))GetProcAddress(g, "D3DKMTWaitForVerticalBlankEvent");
+        kmt_close = (LONG (APIENTRY *)(const UINT *))GetProcAddress(g, "D3DKMTCloseAdapter");
+        if (!kmt_open || !kmt_wait || !kmt_close) { kmt_open = 0; kmt_wait = 0; return 0; }
+    }
+    if (!kmt_wait || IsIconic(window)) return 0;
+    if (mon != vblank_monitor) {                /* the window went to another screen */
+        MONITORINFOEXW mi; KmtOpen o = {0}; HDC dc;
+        if (vblank_ok) kmt_close(&vblank.adapter);
+        vblank_ok = 0; vblank_monitor = mon;
+        mi.cbSize = sizeof mi;
+        if (!GetMonitorInfoW(mon, (MONITORINFO *)&mi) || !(dc = CreateDCW(0, mi.szDevice, 0, 0))) return 0;
+        o.dc = dc;
+        if (kmt_open(&o) >= 0) { vblank.adapter = o.adapter; vblank.device = 0; vblank.source = o.source; vblank_ok = 1; }
+        DeleteDC(dc);
+    }
+    return vblank_ok && kmt_wait(&vblank) >= 0;
+}
+
 /* --- window --- */
 static void paint(HDC dc) {
     static struct { BITMAPINFOHEADER h; DWORD m[3]; } bi = {{sizeof(BITMAPINFOHEADER), NX_W, -NX_H, 1, 32, BI_BITFIELDS}, {0xFF, 0xFF00, 0xFF0000}};
@@ -575,20 +604,36 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
     QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&due);
     timeBeginPeriod(1);
     for (;;) {
-        int queued, done = 0;
+        int queued, done = 0, synced;
+        LONGLONG period;
         while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) { if (m.message == WM_QUIT) goto quit; TranslateMessage(&m); DispatchMessageW(&m); }
         if (paused) { WaitMessage(); QueryPerformanceCounter(&due); continue; }
-        for (i = 0; i < 4; i++) {
-            queued = audio_queued();
-            QueryPerformanceCounter(&now);
-            if (queued >= 0 ? queued >= NX_RATE * 45 / 1000 : now.QuadPart < due.QuadPart) break;
+        synced = wait_vblank();
+        if (!synced) MsgWaitForMultipleObjects(0, 0, 0, 2, QS_ALLINPUT);
+        QueryPerformanceCounter(&now);
+        period = (LONGLONG)(freq.QuadPart / nx_fps());
+        if (now.QuadPart - due.QuadPart > freq.QuadPart / 5) due = now;           /* after a stop */
+        /* the game's frames go by the clock, at a steady pace; the sound only nudges it, one frame now and then, when the queue
+           runs low or too long (the sound card's clock and this one drift a little) */
+        for (i = 0; i < 4 && now.QuadPart >= due.QuadPart; i++) {
             read_input(); track_frame(); nx_frame(); done++;
             audio_push(nx_audio(), nx_audio_count());
-            due.QuadPart += (LONGLONG)(freq.QuadPart / nx_fps());
-            if (now.QuadPart - due.QuadPart > freq.QuadPart / 5) due = now;
+            due.QuadPart += period;
+        }
+        queued = audio_queued();
+        if (queued >= 0) {                      /* by the least queued in each second, so one frame of sound up or down is not chased */
+            static int least = 1 << 30; static LONGLONG since;
+            if (queued < least) least = queued;
+            if ((queued < NX_RATE * 5 / 1000 || (now.QuadPart - since > freq.QuadPart && least < NX_RATE * 10 / 1000)) && done < 4) {
+                read_input(); track_frame(); nx_frame(); done++;            /* about to run dry */
+                audio_push(nx_audio(), nx_audio_count());
+                least = 1 << 30; since = now.QuadPart;
+            } else if (now.QuadPart - since > freq.QuadPart) {
+                if (least > NX_RATE * 45 / 1000) due.QuadPart += period;   /* too much sound waiting: a frame later */
+                least = 1 << 30; since = now.QuadPart;
+            }
         }
         if (done) { HDC dc = GetDC(window); paint(dc); ReleaseDC(window, dc); }
-        MsgWaitForMultipleObjects(0, 0, 0, 2, QS_ALLINPUT);
     }
 quit:
     audio_close();
