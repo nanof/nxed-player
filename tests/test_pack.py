@@ -96,6 +96,42 @@ def test_demo_de_punta_a_punta(tmp_path):
     assert "NXED Player demo" in (tmp_path / "demo.html").read_text(encoding="utf-8")
 
 
+
+def numeros(texto, nombre):
+    return [float(x.rstrip("f")) for x in re.search(nombre + r"[^=]*= *[\[{]([^\]}]*)", texto).group(1).split(",")]
+
+
+def test_filtros_iguales_en_windows_y_en_la_pagina():
+    c, html = (RAIZ / "windows" / "main.c").read_text(encoding="utf-8"), (RAIZ / "web" / "page.html").read_text(encoding="utf-8")
+    assert numeros(c, "filter_gain") == numeros(html, "GAIN") and numeros(c, "filter_mask") == numeros(html, "MASK")
+    nombres = re.findall(r'L"([^"]+)"', re.search(r"filter_names\[FILTERS\] = \{(.*?)\};", c).group(1))
+    assert nombres == re.findall(r'<option value="\d">([^<]+)</option>', html)
+
+
+@pytest.mark.skipif(not ((RAIZ / "build" / "player.exe").is_file() and rom.sjasmplus()), reason="needs build/player.exe and sjasmplus")
+def test_filtros_crt_del_exe(tmp_path):
+    """player.exe --look: sin filtro es el escalado de siempre; los demas oscurecen las lineas y la TV tiene las esquinas negras."""
+    subprocess.run([rom.sjasmplus(), "--nologo", "--msg=war", str(RAIZ / "example" / "demo.asm")], cwd=tmp_path, check=True)
+    subprocess.run([sys.executable, str(RAIZ / "pack.py"), str(tmp_path / "demo.nex"), "--no-check"], check=True)
+    exe = str(tmp_path / "demo.exe")
+    subprocess.run([exe, "--test", "50", str(tmp_path / "t.bin")], check=True, timeout=60)
+    orig = (tmp_path / "t.bin").read_bytes()[:320 * 256 * 4]
+    vistas = []
+    for f in range(5):
+        subprocess.run([exe, "--look", "50", str(f), "640", "512", str(tmp_path / "l.bin")], check=True, timeout=60)
+        d = (tmp_path / "l.bin").read_bytes()
+        assert len(d) == 640 * 512 * 4 + 8
+        vistas.append(d[:-8])
+    rgb = lambda b, x, y, w: b[(y * w + x) * 4:(y * w + x) * 4 + 3]
+    assert all(rgb(vistas[0], x, y, 640) == rgb(orig, x // 2, y // 2, 320) for y in range(0, 512, 7) for x in range(0, 640, 5))
+    luz = lambda b, y: sum(b[y * 640 * 4:(y + 1) * 640 * 4])
+    for f in (1, 2, 3, 4):
+        assert sum(luz(vistas[f], y) for y in range(0, 512, 2)) > sum(luz(vistas[f], y) for y in range(1, 512, 2))
+    subprocess.run([exe, "--look", "50", "3", "1280", "1024", str(tmp_path / "l.bin")], check=True, timeout=60)      # curva desde 2x
+    tv = (tmp_path / "l.bin").read_bytes()
+    assert rgb(tv, 0, 0, 1280) == b"\0\0\0" and rgb(tv, 1279, 1023, 1280) == b"\0\0\0"
+
+
 def test_zip_del_exe(tmp_path):
     import zipfile
     e = tmp_path / "demo.exe"

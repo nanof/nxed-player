@@ -111,6 +111,7 @@ one just work.
 | Save / load the game | F5 / F9 | buttons |
 | Full screen | F11 or Alt+Enter (Esc leaves) | button |
 | Fill the window without integer scaling | F8 | automatic when 2× does not fit |
+| Screen filter: CRT Scanlines, CRT Soft Scanlines, CRT TV, CRT PC Monitor | F7 or right click (kept for next time) | the menu in the bar (kept for next time) |
 | Restart / pause | F12 / Pause | button / switching to another window |
 | Record a game from the start / stop | F2 (saved in `Documents\NXED`) | Record / Stop (downloads it) |
 | Watch a recorded game (`.nxr`) | drop it on the window, or `game.exe game.nxr` | Watch, or drop it on the page |

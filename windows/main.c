@@ -4,11 +4,14 @@
    Tests, without a window:  game.exe --test FRAMES out.bin [game.nxr]   (leaves the RGBA pixels of the last frame)
    Window at the back, without focus or pause:  game.exe --background
    Watching a recorded game:  game.exe game.nxr, or drop it on the window; F2 records one (Documents\NXED)
+   CRT filters: right click or F7; the choice is kept in %LOCALAPPDATA%\NXED\filter.txt
+   A filtered frame, without a window:  game.exe --look FRAMES FILTER WIDTH HEIGHT out.bin   (RGBA pixels, then the microseconds of the filter)
    --prueba and --fondo, the old names of --test and --background, still work. */
 #define COBJMACROS
 #define INITGUID
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <windowsx.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <timeapi.h>
@@ -16,6 +19,7 @@
 #include <audioclient.h>
 #include <xinput.h>
 #include <stdio.h>
+#include <math.h>
 #include "../core/next.h"
 
 /* WASAPI from C: these identifiers are not in any .lib */
@@ -257,6 +261,104 @@ static void audio_push(const int16_t *p, int n) {
     if (n > 0 && SUCCEEDED(IAudioRenderClient_GetBuffer(render, n, &b))) { if (background) memset(b, 0, n * 4); else memcpy(b, p, n * 4); IAudioRenderClient_ReleaseBuffer(render, n, 0); }
 }
 
+/* --- CRT filters: the same numbers as the shader in web/page.html. Tables made when the size or the filter changes, then per pixel:
+   source pixel (or black) and a gain per channel. Scanlines follow the rows of the Next screen, not the rows of the window, and fade out below 2x --- */
+#define FILTERS 5
+static const wchar_t *filter_names[FILTERS] = {L"No filter", L"CRT Scanlines", L"CRT Soft Scanlines", L"CRT TV", L"CRT PC Monitor"};
+static const float filter_gain[FILTERS] = {1, 1.20f, 1.12f, 1.60f, 1.15f}, filter_mask[FILTERS] = {1, 1, 1, 0.80f, 0.85f};
+static int filter, map_f = -1, map_w, map_h;
+static int32_t *map; static uint32_t *weight, *filtered, bled[NX_W * NX_H];
+static wchar_t filter_path[MAX_PATH];
+static float scan_weight(int f, float fy) {     /* fy: where in its source row, 0 top .. 1 bottom */
+    float d;
+    switch (f) {
+    case 1: return fy > 0.51f ? 0.35f : 1;
+    case 2: d = (fy - 0.25f) / 0.45f; return 0.55f + 0.45f * expf(-d * d);
+    case 3: d = (fy - 0.25f) / 0.40f; return 0.55f + 0.45f * expf(-d * d);
+    case 4: return fy > 0.51f ? 0.70f : 1;
+    }
+    return 1;
+}
+static int filter_tables(int f, int w, int h) {
+    int x, y, c, row, col, i; float sy = (float)h / NX_H, fade = sy <= 1 ? 0 : sy >= 2 ? 1 : sy - 1, bend = sy <= 2 ? 0 : sy >= 4 ? 1 : (sy - 2) / 2;
+    if (f == map_f && w == map_w && h == map_h) return 1;
+    if (w != map_w || h != map_h) {
+        SIZE_T n = (SIZE_T)w * h * 4; HANDLE heap = GetProcessHeap();
+        if (map) { HeapFree(heap, 0, map); HeapFree(heap, 0, weight); HeapFree(heap, 0, filtered); }
+        map = HeapAlloc(heap, 0, n); weight = HeapAlloc(heap, 0, n); filtered = HeapAlloc(heap, 0, n);
+        if (!map || !weight || !filtered) { map_f = -1; map_w = map_h = 0; return 0; }
+        map_w = w; map_h = h;
+    }
+    for (y = 0, i = 0; y < h; y++)
+        for (x = 0; x < w; x++, i++) {
+            float u = (x + 0.5f) / w, v = (y + 0.5f) / h, vig = 1, g, m;
+            uint32_t q = 0;
+            if (f == 3) {                       /* a curved tube, darker at the corners; flat at 2x, where a curve is all moire */
+                float cx = u * 2 - 1, cy = v * 2 - 1;
+                u = cx * (1 + 0.04f * bend * cy * cy) * 0.5f + 0.5f; v = cy * (1 + 0.05f * bend * cx * cx) * 0.5f + 0.5f;
+                if (u < 0 || u >= 1 || v < 0 || v >= 1) { map[i] = -1; weight[i] = 0; continue; }
+                vig = powf(16 * u * v * (1 - u) * (1 - v), 0.15f);
+            }
+            row = min((int)(v * NX_H), NX_H - 1); col = min((int)(u * NX_W), NX_W - 1);
+            map[i] = row * NX_W + col;
+            g = filter_gain[f] * vig * (1 + (scan_weight(f, v * NX_H - row) - 1) * fade);
+            for (c = 0; c < 3; c++) {           /* vertical red, green and blue stripes, one column each */
+                m = c == x % 3 ? 1 : 1 + (filter_mask[f] - 1) * fade;
+                q |= (uint32_t)min(255, (int)(g * m * 128 + 0.5f)) << 8 * c;
+            }
+            weight[i] = q;
+        }
+    map_f = f;
+    return 1;
+}
+static void filter_apply(const uint32_t *px) {
+    const uint32_t *s = px; int i, n = map_w * map_h;
+    if (map_f == 3) {                           /* TV: livelier colours, which bleed into the pixels beside them */
+        int x, y, c;
+        for (y = 0; y < NX_H; y++)
+            for (x = 0; x < NX_W; x++) {
+                uint32_t p = px[y * NX_W + x], l = px[y * NX_W + max(x - 1, 0)], r = px[y * NX_W + min(x + 1, NX_W - 1)], o = 0;
+                int y8, k;
+                for (c = 0; c < 24; c += 8) o |= ((p >> c & 255) * 180 + (l >> c & 255) * 38 + (r >> c & 255) * 38) >> 8 << c;
+                y8 = ((o & 255) * 77 + (o >> 8 & 255) * 150 + (o >> 16 & 255) * 29) >> 8;
+                for (c = 0, p = o, o = 0; c < 24; c += 8) { k = y8 + (((int)(p >> c & 255) - y8) * 5 >> 2); o |= (uint32_t)(k < 0 ? 0 : k > 255 ? 255 : k) << c; }
+                bled[y * NX_W + x] = o;
+            }
+        s = bled;
+    }
+    for (i = 0; i < n; i++) {
+        uint32_t p, w, r, g, b;
+        if (map[i] < 0) { filtered[i] = 0; continue; }
+        p = s[map[i]]; w = weight[i];
+        r = (p & 255) * (w & 255) >> 7; g = (p >> 8 & 255) * (w >> 8 & 255) >> 7; b = (p >> 16 & 255) * (w >> 16 & 255) >> 7;
+        filtered[i] = min(r, 255) | min(g, 255) << 8 | min(b, 255) << 16;
+    }
+}
+static void filter_load(void) {
+    wchar_t dir[MAX_PATH]; char t[4] = {0}; DWORD r = 0; HANDLE f;
+    if (!GetEnvironmentVariableW(L"LOCALAPPDATA", dir, MAX_PATH - 40)) return;
+    lstrcatW(dir, L"\\NXED"); CreateDirectoryW(dir, 0);
+    wsprintfW(filter_path, L"%s\\filter.txt", dir);
+    f = CreateFileW(filter_path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if (f == INVALID_HANDLE_VALUE) return;
+    ReadFile(f, t, 3, &r, 0); CloseHandle(f);
+    if (r && t[0] >= '0' && t[0] < '0' + FILTERS) filter = t[0] - '0';
+}
+static void set_filter(int f) {
+    char t = (char)('0' + f); DWORD w; HANDLE h;
+    filter = f; say(filter_names[f]); InvalidateRect(window, 0, 0);
+    if (!filter_path[0]) return;
+    h = CreateFileW(filter_path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    if (h != INVALID_HANDLE_VALUE) { WriteFile(h, &t, 1, &w, 0); CloseHandle(h); }
+}
+static void filter_menu(HWND v, int x, int y) {
+    HMENU m = CreatePopupMenu(); int i, c;
+    for (i = 0; i < FILTERS; i++) AppendMenuW(m, MF_STRING | (i == filter ? MF_CHECKED : 0), 100 + i, filter_names[i]);
+    c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, 0, v, 0);
+    DestroyMenu(m);
+    if (c >= 100) set_filter(c - 100);
+}
+
 /* --- window --- */
 static void paint(HDC dc) {
     static struct { BITMAPINFOHEADER h; DWORD m[3]; } bi = {{sizeof(BITMAPINFOHEADER), NX_W, -NX_H, 1, 32, BI_BITFIELDS}, {0xFF, 0xFF00, 0xFF0000}};
@@ -265,8 +367,15 @@ static void paint(HDC dc) {
     e = min(w / NX_W, h / NX_H);
     if (e < 1 || fill) { dw = min(w, h * NX_W / NX_H); dh = dw * NX_H / NX_W; } else { dw = NX_W * e; dh = NX_H * e; }
     x = (w - dw) / 2; y = (h - dh) / 2;
-    SetStretchBltMode(dc, COLORONCOLOR);
-    StretchDIBits(dc, x, y, dw, dh, 0, 0, NX_W, NX_H, nx_pixels(), (BITMAPINFO *)&bi, DIB_RGB_COLORS, SRCCOPY);
+    if (filter && filter_tables(filter, dw, dh)) {
+        bi.h.biWidth = dw; bi.h.biHeight = -dh;
+        filter_apply((const uint32_t *)nx_pixels());
+        SetDIBitsToDevice(dc, x, y, dw, dh, 0, 0, 0, dh, filtered, (BITMAPINFO *)&bi, DIB_RGB_COLORS);
+        bi.h.biWidth = NX_W; bi.h.biHeight = -NX_H;
+    } else {
+        SetStretchBltMode(dc, COLORONCOLOR);
+        StretchDIBits(dc, x, y, dw, dh, 0, 0, NX_W, NX_H, nx_pixels(), (BITMAPINFO *)&bi, DIB_RGB_COLORS, SRCCOPY);
+    }
     if (y > 0) { PatBlt(dc, 0, 0, w, y, BLACKNESS); PatBlt(dc, 0, y + dh, w, h - y - dh, BLACKNESS); }
     if (x > 0) { PatBlt(dc, 0, y, x, dh, BLACKNESS); PatBlt(dc, x + dw, y, w - x - dw, dh, BLACKNESS); }
     if (recording) {
@@ -310,6 +419,7 @@ static LRESULT CALLBACK proc(HWND v, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_F5) { save_game(); return 0; }
         if (w == VK_F9) { if (recording) record_stop(); watching = 0; load_game(); return 0; }      /* a recording goes from the start */
         if (w == VK_F8) { fill = !fill; return 0; }
+        if (w == VK_F7) { set_filter((filter + 1) % FILTERS); return 0; }
         if (w == VK_F12) { if (recording) record_stop(); watching = 0; start_game(); say(L"Restarted"); return 0; }
         if (w == VK_F2) { if (recording) record_stop(); else record_start(); return 0; }
         if (watching && w != VK_PAUSE) { watching = 0; say(L"Your turn"); }
@@ -317,6 +427,11 @@ static LRESULT CALLBACK proc(HWND v, UINT m, WPARAM w, LPARAM l) {
         held[w & 255] = latched[w & 255] = 1;
         return 0;
     case WM_KEYUP: case WM_SYSKEYUP: held[w & 255] = 0; return 0;
+    case WM_CONTEXTMENU: {
+        POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        if (p.x == -1 && p.y == -1) { p.x = p.y = 8; ClientToScreen(v, &p); }      /* from the keyboard */
+        filter_menu(v, p.x, p.y); return 0;
+    }
     case WM_SYSCOMMAND: if ((w & 0xFFF0) == SC_KEYMENU) return 0; break;       /* ALT does not open the window menu */
     case WM_SETFOCUS: if (!background) paused = 0; return 0;
     case WM_KILLFOCUS: ZeroMemory(held, sizeof held); if (!background) { paused = 1; InvalidateRect(v, 0, 0); } return 0;
@@ -343,6 +458,22 @@ static int run_test(int n, const wchar_t *path, const wchar_t *game) {
     return 0;
 }
 
+static int run_look(int n, int f, int w, int h, const wchar_t *path) {
+    DWORD k; HANDLE o; LARGE_INTEGER a, b, q;
+    if (f < 0 || f >= FILTERS || w < 1 || h < 1) return 2;
+    while (n-- > 0) nx_frame();
+    if (!filter_tables(f, w, h)) return 3;
+    QueryPerformanceFrequency(&q); QueryPerformanceCounter(&a);
+    filter_apply((const uint32_t *)nx_pixels());
+    QueryPerformanceCounter(&b);
+    o = CreateFileW(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    if (o == INVALID_HANDLE_VALUE) return 1;
+    a.QuadPart = (b.QuadPart - a.QuadPart) * 1000000 / q.QuadPart;
+    WriteFile(o, filtered, w * h * 4, &k, 0); WriteFile(o, &a, 8, &k, 0);
+    CloseHandle(o);
+    return 0;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
     WNDCLASSW c = {0}; MSG m; HMODULE x; RECT r = {0, 0, NX_W, NX_H}, work; int argc, e, i; LARGE_INTEGER freq, now, due;
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -350,11 +481,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
     if (!load_package() || !start_game()) { MessageBoxW(0, L"There is no game inside this program.", L"NXED", MB_ICONERROR); return 1; }
     rom_crc = crc32(package, footer.rom_len);
     if ((argc == 4 || argc == 5) && (!lstrcmpW(argv[1], L"--test") || !lstrcmpW(argv[1], L"--prueba"))) return run_test(_wtoi(argv[2]), argv[3], argc == 5 ? argv[4] : 0);
+    if (argc == 7 && !lstrcmpW(argv[1], L"--look")) return run_look(_wtoi(argv[2]), _wtoi(argv[3]), _wtoi(argv[4]), _wtoi(argv[5]), argv[6]);
     background = argc > 1 && (!lstrcmpW(argv[1], L"--background") || !lstrcmpW(argv[1], L"--fondo"));
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(0, COINIT_APARTMENTTHREADED);
     MultiByteToWideChar(CP_UTF8, 0, footer.title, -1, title_w, 80);
-    prepare_save();
+    prepare_save(); filter_load();
     x = LoadLibraryW(L"xinput1_4.dll");
     if (x) xinput = (DWORD (WINAPI *)(DWORD, XINPUT_STATE *))GetProcAddress(x, "XInputGetState");
     c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"NXED"; c.hCursor = LoadCursor(0, IDC_ARROW); c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));

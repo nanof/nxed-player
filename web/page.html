@@ -14,9 +14,9 @@ canvas { image-rendering: pixelated; display: block; }
 #start[hidden] { display: none; }
 #notice { position: absolute; top: 10px; left: 0; right: 0; text-align: center; color: #fff; text-shadow: 0 0 4px #000, 0 0 4px #000; pointer-events: none; }
 #bar { display: flex; gap: 6px; justify-content: center; padding: 6px; flex-wrap: wrap; }
-#bar button, #touch button { background: #222; color: #ddd; border: 1px solid #494949; border-radius: 4px; padding: 6px 12px; font: inherit; }
-#bar button:hover { background: #333; }
-button:focus-visible { outline: 2px solid #00dbff; }
+#bar button, #bar select, #touch button { background: #222; color: #ddd; border: 1px solid #494949; border-radius: 4px; padding: 6px 12px; font: inherit; }
+#bar button:hover, #bar select:hover { background: #333; }
+button:focus-visible, select:focus-visible { outline: 2px solid #00dbff; }
 #touch { display: none; justify-content: space-between; gap: 12px; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
 #touch div { display: grid; gap: 8px; grid-template-columns: repeat(3, min(60px, 13vw)); grid-auto-rows: 52px; }
 #touch button { padding: 0; font-size: 20px; }
@@ -53,6 +53,8 @@ button:focus-visible { outline: 2px solid #00dbff; }
   <button id="record" title="Record a game from the start, to watch it again or share it">Record</button><button id="watch" title="Watch a recorded game (.nxr); you can also drop it here">Watch</button>
   <input type="file" id="file" accept=".nxr" hidden>
   <a id="download" target="_blank" rel="noopener" hidden>Download</a>
+  <select id="filter" title="Screen filter" aria-label="Screen filter"><option value="0">No filter</option><option value="1">CRT Scanlines</option>
+    <option value="2">CRT Soft Scanlines</option><option value="3">CRT TV</option><option value="4">CRT PC Monitor</option></select>
   <button id="sound">Sound: on</button><button id="fullscreen">Full screen</button>
 </div>
 <script type="text/plain" id="d-wasm">@WASM@</script>
@@ -72,7 +74,77 @@ let X, mem, nexAt, romAt, nexLen, ctx, gain, ready = false, running = false, nex
 const held = new Map(), latched = new Set();      // latched: pressed since the last frame, so short taps are not lost
 const dir = [0, 0, 0, 0, 0, 0, 0], dirLatched = [0, 0, 0, 0, 0, 0, 0], twoButtons = GAME.controls[6] !== 0xFF;
 let startSeq = -1, played = 0;                     // frames played: the download offer shows after ITCH.minutes
-const canvas = $("screen"), g = canvas.getContext("2d", {alpha: false}), image = g.createImageData(W, H);
+const canvas = $("screen");
+
+// The screen: WebGL, with the CRT filters of windows/main.c (same numbers); a plain 2D canvas, without filters, where there is no WebGL
+const GAIN = [1, 1.2, 1.12, 1.6, 1.15], MASK = [1, 1, 1, .8, .85];
+const SHADER = `precision highp float;
+uniform sampler2D t; uniform vec2 size; uniform float f, fade, bend, gain, mask;
+float scan(float y) {                              // y: where in its source row, 0 top .. 1 bottom
+  float d;
+  if (f == 1.0) return y > .51 ? .35 : 1.0;
+  if (f == 2.0) { d = (y - .25) / .45; return .55 + .45 * exp(-d * d); }
+  if (f == 3.0) { d = (y - .25) / .40; return .55 + .45 * exp(-d * d); }
+  if (f == 4.0) return y > .51 ? .70 : 1.0;
+  return 1.0;
+}
+vec3 at(vec2 p) { return texture2D(t, (p + .5) / vec2(320.0, 256.0)).rgb; }
+void main() {
+  vec2 o = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y), uv = o / size;
+  float vig = 1.0;
+  if (f == 3.0) {                                  // a curved tube, darker at the corners; flat at 2x, where a curve is all moire
+    vec2 c = uv * 2.0 - 1.0;
+    uv = vec2(c.x * (1.0 + .04 * bend * c.y * c.y), c.y * (1.0 + .05 * bend * c.x * c.x)) * .5 + .5;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x >= 1.0 || uv.y >= 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    vig = pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), .15);
+  }
+  vec2 p = min(floor(uv * vec2(320.0, 256.0)), vec2(319.0, 255.0));
+  vec3 c = at(p);
+  if (f == 3.0) {                                  // livelier colours, which bleed
+    c = c * (180.0 / 256.0) + (at(p - vec2(1.0, 0.0)) + at(p + vec2(1.0, 0.0))) * (38.0 / 256.0);
+    float y = dot(c, vec3(77.0, 150.0, 29.0) / 256.0);
+    c = clamp(y + (c - y) * 1.25, 0.0, 1.0);
+  }
+  float k = mod(floor(o.x), 3.0);                  // vertical red, green and blue stripes, one column each
+  vec3 m = mix(vec3(1.0 + (mask - 1.0) * fade), vec3(1.0), vec3(equal(vec3(k), vec3(0.0, 1.0, 2.0))));
+  gl_FragColor = vec4(min(c * gain * vig * (1.0 + (scan(uv.y * 256.0 - p.y) - 1.0) * fade) * m, 1.0), 1.0);
+}`;
+let filter = 0;
+try { filter = +localStorage.getItem("nxed-filter") || 0; } catch (e) { /* no storage, as in some frames */ }
+if (!(filter >= 0 && filter < GAIN.length)) filter = 0;
+const gl = canvas.getContext("webgl", {alpha: false, antialias: false, depth: false}), view = gl ? glScreen() : plainScreen();
+function glScreen() {
+  const prog = gl.createProgram(), sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s); };
+  sh(gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }");
+  sh(gl.FRAGMENT_SHADER, SHADER);
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+    gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const u = n => gl.getUniformLocation(prog, n);
+  const draw = () => {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(u("size"), canvas.width, canvas.height); gl.uniform1f(u("f"), filter);
+    gl.uniform1f(u("fade"), Math.min(1, Math.max(0, canvas.height / H - 1)));      // scanlines fade out below 2x
+    gl.uniform1f(u("bend"), Math.min(1, Math.max(0, (canvas.height / H - 2) / 2)));      // the TV curves from 2x to 4x
+    gl.uniform1f(u("gain"), GAIN[filter]); gl.uniform1f(u("mask"), MASK[filter]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  return {
+    show(px) { gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); draw(); },
+    size(w, h) { canvas.width = w; canvas.height = h; draw(); },      // at the size seen, in screen pixels, or there is no room for scanlines
+    draw,
+  };
+}
+function plainScreen() {
+  const g = canvas.getContext("2d", {alpha: false}), image = g.createImageData(W, H);
+  $("filter").hidden = true;
+  return { show(px) { image.data.set(px); g.putImageData(image, 0, 0); }, size() {}, draw() {} };
+}
 
 async function unpack(id) {
   const t = atob($(id).textContent.trim()), b = Uint8Array.from(t, c => c.charCodeAt(0));
@@ -199,7 +271,7 @@ function loop() {
   if (next < t) next = t + .02;                     // it ran out of sound (tab stopped): go on from now
   let done = 0;
   while (next - t < .06 && done < 5) { frame(); done++; }
-  if (done) { image.data.set(new Uint8Array(mem.buffer, X.nx_pixels(), W * H * 4)); g.putImageData(image, 0, 0); }
+  if (done) view.show(new Uint8Array(mem.buffer, X.nx_pixels(), W * H * 4));
 }
 async function begin() {
   if (!ready || running) return;
@@ -254,6 +326,7 @@ function fit() {
   const r = $("frame").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / W, r.height * q / H);
   const z = (e >= 2 ? Math.floor(e) : e) / q;          // at a whole number of screen pixels if it fits
   canvas.style.width = W * z + "px"; canvas.style.height = H * z + "px";
+  view.size(Math.round(W * z * q), Math.round(H * z * q));
 }
 addEventListener("resize", fit); fit();
 
@@ -285,6 +358,11 @@ $("watch").onclick = () => ready && $("file").click();
 $("file").onchange = () => { const f = $("file").files[0]; $("file").value = ""; if (f) watch(f); };
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) watch(f); });
+$("filter").value = filter;
+$("filter").onchange = () => {
+  filter = +$("filter").value; view.draw(); $("filter").blur();      // so the arrows stay the game's
+  try { localStorage.setItem("nxed-filter", filter); } catch (e) { /* not kept */ }
+};
 $("sound").onclick = () => { muted = !muted; $("sound").textContent = "Sound: " + (muted ? "off" : "on"); if (gain) gain.gain.value = muted ? 0 : 1; };
 $("fullscreen").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
 if (!document.documentElement.requestFullscreen) $("fullscreen").hidden = true;      // iPhone
