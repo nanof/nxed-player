@@ -12,6 +12,10 @@ canvas { image-rendering: pixelated; display: block; }
 #start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #000b; cursor: pointer; text-align: center; padding: 16px; border: 0; color: inherit; font: inherit; }
 #start b { font-size: 28px; color: #fff; }
 #start[hidden] { display: none; }
+#keys-help { position: absolute; inset: 0; margin: auto; width: min(420px, 90%); height: fit-content; max-height: 90%; overflow: auto; padding: 14px 20px; background: #000e; border: 1px solid #555; border-radius: 6px; color: #e6e6e6; cursor: pointer; z-index: 2; }
+#keys-help[hidden] { display: none; }
+#keys-help table { border-collapse: collapse; } #keys-help td { padding: 2px 12px 2px 0; vertical-align: top; } #keys-help td:first-child { color: #fff; white-space: nowrap; }
+#keys-help p { margin: 10px 0 0; color: #aaa; }
 #notice { position: absolute; top: 10px; left: 0; right: 0; text-align: center; color: #fff; text-shadow: 0 0 4px #000, 0 0 4px #000; pointer-events: none; }
 #bar { display: flex; gap: 6px; justify-content: center; padding: 6px; flex-wrap: wrap; }
 #bar button, #bar select, #touch button { background: #222; color: #ddd; border: 1px solid #494949; border-radius: 4px; padding: 6px 12px; font: inherit; }
@@ -34,6 +38,11 @@ button:focus-visible, select:focus-visible { outline: 2px solid #00dbff; }
   <canvas id="screen" width="320" height="256"></canvas>
   <div id="notice" role="status"></div>
   <button id="start"><b>@TITLE@</b><span id="status">Loading…</span><span id="help"></span></button>
+  <div id="keys-help" role="dialog" aria-label="Keys" hidden><table>
+    <tr><td>F1</td><td>this help</td></tr><tr><td>Tab / Ctrl</td><td>Symbol Shift</td></tr><tr><td>Shift</td><td>Caps Shift</td></tr>
+    <tr><td>Backspace</td><td>Delete</td></tr><tr><td>Arrows</td><td>the joystick and the game's keys</td></tr>
+    <tr><td>Enter</td><td>start or go on after a pause</td></tr><tr><td>The bar</td><td>save and load, restart, record and watch a game, the screen filter, the sound, the border, full screen</td></tr>
+    </table><p id="keys-game"></p><p>Any key or a click goes back</p></div>
 </div>
 <div id="offer" role="status" hidden>
   <span id="offer-text"></span>
@@ -55,7 +64,9 @@ button:focus-visible, select:focus-visible { outline: 2px solid #00dbff; }
   <a id="download" target="_blank" rel="noopener" hidden>Download</a>
   <select id="filter" title="Screen filter" aria-label="Screen filter"><option value="0">No filter</option><option value="1">CRT Scanlines</option>
     <option value="2">CRT Soft Scanlines</option><option value="3">CRT TV</option><option value="4">CRT PC Monitor</option><option value="5">Sharp</option><option value="6">Scale2x</option></select>
-  <button id="sound">Sound: on</button><button id="fullscreen">Full screen</button>
+  <select id="sound" title="Volume" aria-label="Volume"></select>
+  <select id="stereo" title="Stereo or mono" aria-label="Stereo or mono"><option value="s">Stereo</option><option value="m">Mono</option></select>
+  <button id="border" title="The border round the screen">Border: on</button><button id="keys" title="Keys (F1)">Keys</button><button id="fullscreen">Full screen</button>
 </div>
 <script type="text/plain" id="d-wasm">@WASM@</script>
 <script type="text/plain" id="d-rom">@ROM@</script>
@@ -70,7 +81,12 @@ ROWS.forEach((f, r) => f.split(" ").forEach((k, b) => KEYS[k] = [r << 4 | b]));
 Object.assign(KEYS, {ShiftRight: [0], ControlRight: [0x71], Tab: [0x71], NumpadEnter: [0x60], Backspace: [0, 0x40]});
 const ARROWS = {ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3}, KEMPSTON = [2, 1, 8, 4, 16, 0, 0];
 
-let X, mem, nexAt, romAt, nexLen, ctx, gain, ready = false, running = false, next = 0, muted = false;
+let X, mem, nexAt, romAt, nexLen, ctx, gain, ready = false, running = false, next = 0;
+const kept = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : +v; } catch (e) { return d; } };      // no storage, as in some frames
+const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
+let volume = kept("nxed-volume", 10), mono = kept("nxed-mono", 0) === 1, border = kept("nxed-border", 1) !== 0;
+if (!(volume >= 0 && volume <= 10)) volume = 10;
+let SW = border ? W : 256, SH = border ? H : 192;      // the image shown: the whole screen, or only the 256x192 inside the border
 const held = new Map(), latched = new Set();      // latched: pressed since the last frame, so short taps are not lost
 const dir = [0, 0, 0, 0, 0, 0, 0], dirLatched = [0, 0, 0, 0, 0, 0, 0], twoButtons = GAME.controls[6] !== 0xFF;
 let startSeq = -1, played = 0;                     // frames played: the download offer shows after ITCH.minutes
@@ -79,7 +95,7 @@ const canvas = $("screen");
 // The screen: WebGL, with the CRT filters of windows/main.c (same numbers); a plain 2D canvas, without filters, where there is no WebGL
 const GAIN = [1, 1.2, 1.12, 1.6, 1.15, 1, 1], MASK = [1, 1, 1, .8, .85, 1, 1], SHARP = 5, SCALE2X = 6;
 const SHADER = `precision highp float;
-uniform sampler2D t; uniform vec2 size; uniform float f, fade, bend, gain, mask;
+uniform sampler2D t; uniform vec2 size, sz, off; uniform float f, fade, bend, gain, mask;
 float scan(float y) {                              // y: where in its source row, 0 top .. 1 bottom
   float d;
   if (f == 1.0) return y > .51 ? .35 : 1.0;
@@ -88,9 +104,9 @@ float scan(float y) {                              // y: where in its source row
   if (f == 4.0) return y > .51 ? .70 : 1.0;
   return 1.0;
 }
-vec3 at(vec2 p) { return texture2D(t, (p + .5) / vec2(320.0, 256.0)).rgb; }
-float axis(float i, float n, float src, out float a) {      // sharp bilinear: whole pixels stay solid, only their edges blend
-  float k = max(floor(n / src), 1.0), region = .5 - .5 / k, t = (i + .5) * src / n, c = fract(t) - .5;
+vec3 at(vec2 p) { return texture2D(t, (clamp(p, vec2(0.0), sz - 1.0) + off + .5) / vec2(320.0, 256.0)).rgb; }      // p in the image shown
+float axis(float i, float n, float sz, out float a) {      // sharp bilinear: whole pixels stay solid, only their edges blend
+  float k = max(floor(n / sz), 1.0), region = .5 - .5 / k, t = (i + .5) * sz / n, c = fract(t) - .5;
   float m = floor(t) + (c - clamp(c, -region, region)) * k, q = floor(m);
   a = m - q; return q;
 }
@@ -102,20 +118,20 @@ vec3 epx(vec3 e, vec3 b, vec3 h, vec3 d, vec3 f, vec2 s) {      // Scale2x: whic
   return same(h, f) && !same(d, h) && !same(b, f) ? f : e;
 }
 vec3 up1(vec2 q) {                                 // the screen after one Scale2x, at q
-  q = clamp(q, vec2(0.0), vec2(639.0, 511.0));
+  q = clamp(q, vec2(0.0), sz * 2.0 - 1.0);
   vec2 p = floor(q / 2.0);
   return epx(at(p), at(p - vec2(0.0, 1.0)), at(p + vec2(0.0, 1.0)), at(p - vec2(1.0, 0.0)), at(p + vec2(1.0, 0.0)), q - 2.0 * p);
 }
 vec3 up2(vec2 r) {                                 // after two
-  r = clamp(r, vec2(0.0), vec2(1279.0, 1023.0));
+  r = clamp(r, vec2(0.0), sz * 4.0 - 1.0);
   vec2 q = floor(r / 2.0);
   return epx(up1(q), up1(q - vec2(0.0, 1.0)), up1(q + vec2(0.0, 1.0)), up1(q - vec2(1.0, 0.0)), up1(q + vec2(1.0, 0.0)), r - 2.0 * q);
 }
 vec3 src(vec2 p, float up) { return up == 0.0 ? at(p) : up == 1.0 ? up1(p) : up2(p); }
 void main() {
   if (f == 5.0 || f == 6.0) {                      // Sharp: the nearest whole scale, then smooths only that last step; Scale2x first
-    float up = f == 5.0 ? 0.0 : size.y / 256.0 >= 4.0 ? 2.0 : 1.0, k = pow(2.0, up), ax, ay;
-    vec2 n = vec2(320.0, 256.0) * k;
+    float up = f == 5.0 ? 0.0 : size.y / sz.y >= 4.0 ? 2.0 : 1.0, k = pow(2.0, up), ax, ay;
+    vec2 n = sz * k;
     float x0 = axis(floor(gl_FragCoord.x), size.x, n.x, ax), y0 = axis(floor(size.y - gl_FragCoord.y), size.y, n.y, ay);
     vec2 p0 = max(vec2(x0, y0), 0.0), p1 = min(vec2(x0, y0) + 1.0, n - 1.0);
     gl_FragColor = vec4(mix(mix(src(p0, up), src(vec2(p1.x, p0.y), up), ax), mix(src(vec2(p0.x, p1.y), up), src(p1, up), ax), ay), 1.0);
@@ -129,7 +145,7 @@ void main() {
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x >= 1.0 || uv.y >= 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vig = pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), .15);
   }
-  vec2 p = min(floor(uv * vec2(320.0, 256.0)), vec2(319.0, 255.0));
+  vec2 p = min(floor(uv * sz), sz - 1.0);
   vec3 c = at(p);
   if (f == 3.0) {                                  // livelier colours, which bleed
     c = c * (180.0 / 256.0) + (at(p - vec2(1.0, 0.0)) + at(p + vec2(1.0, 0.0))) * (38.0 / 256.0);
@@ -138,7 +154,7 @@ void main() {
   }
   float k = mod(floor(o.x), 3.0);                  // vertical red, green and blue stripes, one column each
   vec3 m = mix(vec3(1.0 + (mask - 1.0) * fade), vec3(1.0), vec3(equal(vec3(k), vec3(0.0, 1.0, 2.0))));
-  gl_FragColor = vec4(min(c * gain * vig * (1.0 + (scan(uv.y * 256.0 - p.y) - 1.0) * fade) * m, 1.0), 1.0);
+  gl_FragColor = vec4(min(c * gain * vig * (1.0 + (scan(uv.y * sz.y - p.y) - 1.0) * fade) * m, 1.0), 1.0);
 }`;
 let filter = 0;
 try { filter = +localStorage.getItem("nxed-filter") || 0; } catch (e) { /* no storage, as in some frames */ }
@@ -160,8 +176,9 @@ function glScreen() {
   const draw = () => {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(u("size"), canvas.width, canvas.height); gl.uniform1f(u("f"), filter);
-    gl.uniform1f(u("fade"), Math.min(1, Math.max(0, canvas.height / H - 1)));      // scanlines fade out below 2x
-    gl.uniform1f(u("bend"), Math.min(1, Math.max(0, (canvas.height / H - 2) / 2)));      // the TV curves from 2x to 4x
+    gl.uniform2f(u("sz"), SW, SH); gl.uniform2f(u("off"), (W - SW) / 2, (H - SH) / 2);
+    gl.uniform1f(u("fade"), Math.min(1, Math.max(0, canvas.height / SH - 1)));      // scanlines fade out below 2x
+    gl.uniform1f(u("bend"), Math.min(1, Math.max(0, (canvas.height / SH - 2) / 2)));      // the TV curves from 2x to 4x
     gl.uniform1f(u("gain"), GAIN[filter]); gl.uniform1f(u("mask"), MASK[filter]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
@@ -174,7 +191,9 @@ function glScreen() {
 function plainScreen() {
   const g = canvas.getContext("2d", {alpha: false}), image = g.createImageData(W, H);
   $("filter").hidden = true; filter = 0;
-  return { show(px) { image.data.set(px); g.putImageData(image, 0, 0); }, size() {}, draw() {} };
+  let shown = null;
+  const draw = () => { if (shown) { image.data.set(shown); g.putImageData(image, (SW - W) / 2, (SH - H) / 2); } };
+  return { show(px) { shown = px; draw(); }, size() { if (canvas.width !== SW) { canvas.width = SW; canvas.height = SH; } draw(); }, draw };
 }
 
 async function unpack(id) {
@@ -290,7 +309,8 @@ function frame() {
   if (ITCH && ++played === Math.round(ITCH.minutes * 3000)) offer();
   const n = X.nx_audio_count(), s = new Int16Array(mem.buffer, X.nx_audio(), n * 2), b = ctx.createBuffer(2, n, RATE);
   const l = b.getChannelData(0), r = b.getChannelData(1);
-  for (let i = 0; i < n; i++) { l[i] = s[i * 2] / 32768; r[i] = s[i * 2 + 1] / 32768; }
+  if (mono) for (let i = 0; i < n; i++) l[i] = r[i] = (s[i * 2] + s[i * 2 + 1]) / 65536;
+  else for (let i = 0; i < n; i++) { l[i] = s[i * 2] / 32768; r[i] = s[i * 2 + 1] / 32768; }
   const f = ctx.createBufferSource();
   f.buffer = b; f.connect(gain); f.start(next); next += n / RATE;
 }
@@ -326,7 +346,7 @@ async function begin() {
   if (!ready || running) return;
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: RATE, latencyHint: "interactive"});
-    gain = ctx.createGain(); gain.connect(ctx.destination); gain.gain.value = muted ? 0 : 1;
+    gain = ctx.createGain(); gain.connect(ctx.destination); gain.gain.value = volume * volume / 100;
   }
   running = true; $("start").hidden = true; next = 0; due = 0; last = 0;
   requestAnimationFrame(loop);
@@ -372,14 +392,16 @@ if (ITCH) {
 }
 
 function fit() {
-  const r = $("frame").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / W, r.height * q / H);
+  const r = $("frame").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / SW, r.height * q / SH);
   const z = (e >= 2 && filter !== SHARP && filter !== SCALE2X ? Math.floor(e) : e) / q;      // at a whole number of screen pixels if it fits; Sharp fills
-  canvas.style.width = W * z + "px"; canvas.style.height = H * z + "px";
-  view.size(Math.round(W * z * q), Math.round(H * z * q));
+  canvas.style.width = SW * z + "px"; canvas.style.height = SH * z + "px";
+  view.size(Math.round(SW * z * q), Math.round(SH * z * q));
 }
 addEventListener("resize", fit); fit();
 
 addEventListener("keydown", e => {
+  if (!$("keys-help").hidden) { e.preventDefault(); return showKeys(false); }      // any key closes the help
+  if (e.code === "F1") { e.preventDefault(); return showKeys(true); }
   if (e.metaKey || e.altKey || /^F\d/.test(e.code)) return;
   if (!running) { if (e.code === "Enter" || e.code === "Space") { e.preventDefault(); begin(); } return; }
   if (KEYS[e.code] || e.code in ARROWS) { e.preventDefault(); takeOver(); if (!e.repeat) { held.set(e.code, 1); latched.add(e.code); if (e.code in ARROWS) dirLatched[ARROWS[e.code]] = 1; } }
@@ -412,7 +434,20 @@ $("filter").onchange = () => {
   filter = +$("filter").value; fit(); $("filter").blur();      // so the arrows stay the game's
   try { localStorage.setItem("nxed-filter", filter); } catch (e) { /* not kept */ }
 };
-$("sound").onclick = () => { muted = !muted; $("sound").textContent = "Sound: " + (muted ? "off" : "on"); if (gain) gain.gain.value = muted ? 0 : 1; };
+for (let v = 10; v >= 0; v--) $("sound").add(new Option(v ? `Volume ${v * 10}%` : "Sound off", v));
+$("sound").value = volume;
+$("sound").onchange = () => { volume = +$("sound").value; if (gain) gain.gain.value = volume * volume / 100; keep("nxed-volume", volume); $("sound").blur(); };      // by the square: each step sounds about as big
+$("stereo").value = mono ? "m" : "s";
+$("stereo").onchange = () => { mono = $("stereo").value === "m"; keep("nxed-mono", +mono); $("stereo").blur(); };
+const borderText = () => $("border").textContent = "Border: " + (border ? "on" : "off");
+borderText();
+$("border").onclick = () => { border = !border; SW = border ? W : 256; SH = border ? H : 192; keep("nxed-border", +border); borderText(); fit(); };
+function showKeys(on) {
+  if (on && running) pause();                       // the game waits while the help is open
+  $("keys-game").textContent = GAME.help; $("keys-help").hidden = !on;
+}
+$("keys").onclick = () => showKeys(true);
+$("keys-help").onclick = e => { e.stopPropagation(); showKeys(false); };
 $("fullscreen").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
 if (!document.documentElement.requestFullscreen) $("fullscreen").hidden = true;      // iPhone
 prepare().catch(e => { $("status").textContent = "This browser cannot run the game (" + e.message + ")"; });

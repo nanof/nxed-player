@@ -114,6 +114,9 @@ cualquiera de los dos.
 | Llenar la ventana sin escala entera | F8 | solo, si no cabe a 2× |
 | Filtro de imagen: CRT Scanlines, CRT Soft Scanlines, CRT TV, CRT PC Monitor, Sharp (llena la pantalla con todos los píxeles del mismo ancho), Scale2x (redondea las diagonales del pixel art) | F7 o botón derecho (se recuerda) | el menú de la barra (se recuerda) |
 | Reiniciar / pausa | F12 / Pausa | botón / cambiar de ventana |
+| Volumen / sonido mono | F3 / F4, o clic derecho (se recuerda) | los menús de la barra (se recuerda) |
+| Borde alrededor de la pantalla, sí o no | F6 o clic derecho (se recuerda) | botón (se recuerda) |
+| Las teclas del reproductor | F1 | F1 o Keys |
 
 Hay una partida guardada por juego, en `%LOCALAPPDATA%\NXED` o en el almacén del navegador. Solo se carga en el mismo `.nex`: una versión
 nueva del juego empieza de cero.

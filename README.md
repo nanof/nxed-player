@@ -113,6 +113,9 @@ one just work.
 | Fill the window without integer scaling | F8 | automatic when 2× does not fit |
 | Screen filter: CRT Scanlines, CRT Soft Scanlines, CRT TV, CRT PC Monitor, Sharp (fills the screen, every pixel the same width), Scale2x (rounds the diagonals of the pixel art) | F7 or right click (kept for next time) | the menu in the bar (kept for next time) |
 | Restart / pause | F12 / Pause | button / switching to another window |
+| Volume / mono sound | F3 / F4, or right click (kept for next time) | the menus in the bar (kept for next time) |
+| Border round the screen on / off | F6 or right click (kept for next time) | button (kept for next time) |
+| The player's keys | F1 | F1 or Keys |
 | Record a game from the start / stop | F2 (saved in `Documents\NXED`) | Record / Stop (downloads it) |
 | Watch a recorded game (`.nxr`) | drop it on the window, or `game.exe game.nxr` | Watch, or drop it on the page |
 

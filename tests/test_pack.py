@@ -147,6 +147,11 @@ def test_filtros_crt_del_exe(tmp_path):
     subprocess.run([exe, "--look", "50", "3", "1280", "1024", str(tmp_path / "l.bin")], check=True, timeout=60)      # curva desde 2x
     tv = (tmp_path / "l.bin").read_bytes()
     assert rgb(tv, 0, 0, 1280) == b"\0\0\0" and rgb(tv, 1279, 1023, 1280) == b"\0\0\0"
+    for f in (0, 5):                                    # sin borde: solo los 256x192 de dentro, a 2x
+        subprocess.run([exe, "--look", "50", str(f), "512", "384", str(tmp_path / "l.bin"), "noborder"], check=True, timeout=60)
+        nb = (tmp_path / "l.bin").read_bytes()
+        assert len(nb) == 512 * 384 * 4 + 8
+        assert all(rgb(nb, x, y, 512) == rgb(orig, 32 + x // 2, 32 + y // 2, 320) for y in range(0, 384, 5) for x in range(0, 512, 3)), f
 
 
 def test_zip_del_exe(tmp_path):
