@@ -54,7 +54,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #00dbff; }
   <input type="file" id="file" accept=".nxr" hidden>
   <a id="download" target="_blank" rel="noopener" hidden>Download</a>
   <select id="filter" title="Screen filter" aria-label="Screen filter"><option value="0">No filter</option><option value="1">CRT Scanlines</option>
-    <option value="2">CRT Soft Scanlines</option><option value="3">CRT TV</option><option value="4">CRT PC Monitor</option></select>
+    <option value="2">CRT Soft Scanlines</option><option value="3">CRT TV</option><option value="4">CRT PC Monitor</option><option value="5">Sharp</option></select>
   <button id="sound">Sound: on</button><button id="fullscreen">Full screen</button>
 </div>
 <script type="text/plain" id="d-wasm">@WASM@</script>
@@ -77,7 +77,7 @@ let startSeq = -1, played = 0;                     // frames played: the downloa
 const canvas = $("screen");
 
 // The screen: WebGL, with the CRT filters of windows/main.c (same numbers); a plain 2D canvas, without filters, where there is no WebGL
-const GAIN = [1, 1.2, 1.12, 1.6, 1.15], MASK = [1, 1, 1, .8, .85];
+const GAIN = [1, 1.2, 1.12, 1.6, 1.15, 1], MASK = [1, 1, 1, .8, .85, 1], SHARP = 5;
 const SHADER = `precision highp float;
 uniform sampler2D t; uniform vec2 size; uniform float f, fade, bend, gain, mask;
 float scan(float y) {                              // y: where in its source row, 0 top .. 1 bottom
@@ -89,7 +89,18 @@ float scan(float y) {                              // y: where in its source row
   return 1.0;
 }
 vec3 at(vec2 p) { return texture2D(t, (p + .5) / vec2(320.0, 256.0)).rgb; }
+float axis(float i, float n, float src, out float a) {      // sharp bilinear: whole pixels stay solid, only their edges blend
+  float k = max(floor(n / src), 1.0), region = .5 - .5 / k, t = (i + .5) * src / n, c = fract(t) - .5;
+  float m = floor(t) + (c - clamp(c, -region, region)) * k, q = floor(m);
+  a = m - q; return q;
+}
 void main() {
+  if (f == 5.0) {                                  // Sharp: the nearest whole scale, then smooths only that last step
+    float ax, ay, x0 = axis(floor(gl_FragCoord.x), size.x, 320.0, ax), y0 = axis(floor(size.y - gl_FragCoord.y), size.y, 256.0, ay);
+    vec2 p0 = max(vec2(x0, y0), 0.0), p1 = min(vec2(x0, y0) + 1.0, vec2(319.0, 255.0));
+    gl_FragColor = vec4(mix(mix(at(p0), at(vec2(p1.x, p0.y)), ax), mix(at(vec2(p0.x, p1.y)), at(p1), ax), ay), 1.0);
+    return;
+  }
   vec2 o = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y), uv = o / size;
   float vig = 1.0;
   if (f == 3.0) {                                  // a curved tube, darker at the corners; flat at 2x, where a curve is all moire
@@ -142,7 +153,7 @@ function glScreen() {
 }
 function plainScreen() {
   const g = canvas.getContext("2d", {alpha: false}), image = g.createImageData(W, H);
-  $("filter").hidden = true;
+  $("filter").hidden = true; filter = 0;
   return { show(px) { image.data.set(px); g.putImageData(image, 0, 0); }, size() {}, draw() {} };
 }
 
@@ -324,7 +335,7 @@ if (ITCH) {
 
 function fit() {
   const r = $("frame").getBoundingClientRect(), q = window.devicePixelRatio || 1, e = Math.min(r.width * q / W, r.height * q / H);
-  const z = (e >= 2 ? Math.floor(e) : e) / q;          // at a whole number of screen pixels if it fits
+  const z = (e >= 2 && filter !== SHARP ? Math.floor(e) : e) / q;      // at a whole number of screen pixels if it fits; Sharp fills
   canvas.style.width = W * z + "px"; canvas.style.height = H * z + "px";
   view.size(Math.round(W * z * q), Math.round(H * z * q));
 }
@@ -360,7 +371,7 @@ addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) watch(f); });
 $("filter").value = filter;
 $("filter").onchange = () => {
-  filter = +$("filter").value; view.draw(); $("filter").blur();      // so the arrows stay the game's
+  filter = +$("filter").value; fit(); $("filter").blur();      // so the arrows stay the game's
   try { localStorage.setItem("nxed-filter", filter); } catch (e) { /* not kept */ }
 };
 $("sound").onclick = () => { muted = !muted; $("sound").textContent = "Sound: " + (muted ? "off" : "on"); if (gain) gain.gain.value = muted ? 0 : 1; };

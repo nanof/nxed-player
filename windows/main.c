@@ -263,9 +263,19 @@ static void audio_push(const int16_t *p, int n) {
 
 /* --- CRT filters: the same numbers as the shader in web/page.html. Tables made when the size or the filter changes, then per pixel:
    source pixel (or black) and a gain per channel. Scanlines follow the rows of the Next screen, not the rows of the window, and fade out below 2x --- */
-#define FILTERS 5
-static const wchar_t *filter_names[FILTERS] = {L"No filter", L"CRT Scanlines", L"CRT Soft Scanlines", L"CRT TV", L"CRT PC Monitor"};
-static const float filter_gain[FILTERS] = {1, 1.20f, 1.12f, 1.60f, 1.15f}, filter_mask[FILTERS] = {1, 1, 1, 0.80f, 0.85f};
+#define FILTERS 6
+#define SHARP 5                                 /* fills the window: the nearest whole scale, then smooths only that last step */
+static const wchar_t *filter_names[FILTERS] = {L"No filter", L"CRT Scanlines", L"CRT Soft Scanlines", L"CRT TV", L"CRT PC Monitor", L"Sharp"};
+static const float filter_gain[FILTERS] = {1, 1.20f, 1.12f, 1.60f, 1.15f, 1}, filter_mask[FILTERS] = {1, 1, 1, 0.80f, 0.85f, 1};
+static int sharp_j[2][8192], sharp_a[2][8192]; /* per column and per row: first source pixel and how much of the next one, 0..256 */
+static void sharp_axis(int n, int src, int *j, int *a) {
+    float scale = (float)n / src; int k = scale < 1 ? 1 : (int)scale, i, q; float region = 0.5f - 0.5f / k;
+    for (i = 0; i < n; i++) {                   /* sharp bilinear: whole pixels stay solid, only their edges blend */
+        float t = (i + 0.5f) * src / n, c = t - floorf(t) - 0.5f, m;
+        m = floorf(t) + (c - (c < -region ? -region : c > region ? region : c)) * k + 0.5f - 0.5f;
+        q = (int)floorf(m); j[i] = q; a[i] = (int)((m - q) * 256 + 0.5f);
+    }
+}
 static int filter, map_f = -1, map_w, map_h;
 static int32_t *map; static uint32_t *weight, *filtered, bled[NX_W * NX_H];
 static wchar_t filter_path[MAX_PATH];
@@ -288,6 +298,12 @@ static int filter_tables(int f, int w, int h) {
         map = HeapAlloc(heap, 0, n); weight = HeapAlloc(heap, 0, n); filtered = HeapAlloc(heap, 0, n);
         if (!map || !weight || !filtered) { map_f = -1; map_w = map_h = 0; return 0; }
         map_w = w; map_h = h;
+    }
+    if (f == SHARP) {
+        if (w > 8192 || h > 8192) { map_f = -1; return 0; }
+        sharp_axis(w, NX_W, sharp_j[0], sharp_a[0]); sharp_axis(h, NX_H, sharp_j[1], sharp_a[1]);
+        map_f = f;
+        return 1;
     }
     for (y = 0, i = 0; y < h; y++)
         for (x = 0; x < w; x++, i++) {
@@ -313,6 +329,23 @@ static int filter_tables(int f, int w, int h) {
 }
 static void filter_apply(const uint32_t *px) {
     const uint32_t *s = px; int i, n = map_w * map_h;
+    if (map_f == SHARP) {
+        int x, y, c, x0, x1, y0, y1, ax, ay;
+        for (y = 0, i = 0; y < map_h; y++) {
+            y0 = sharp_j[1][y]; y1 = min(y0 + 1, NX_H - 1); y0 = max(y0, 0); ay = sharp_a[1][y];
+            for (x = 0; x < map_w; x++, i++) {
+                uint32_t p00, p01, p10, p11, o = 0, top, bot;
+                x0 = sharp_j[0][x]; x1 = min(x0 + 1, NX_W - 1); x0 = max(x0, 0); ax = sharp_a[0][x];
+                p00 = px[y0 * NX_W + x0]; p01 = px[y0 * NX_W + x1]; p10 = px[y1 * NX_W + x0]; p11 = px[y1 * NX_W + x1];
+                for (c = 0; c < 24; c += 8) {
+                    top = (p00 >> c & 255) * (256 - ax) + (p01 >> c & 255) * ax; bot = (p10 >> c & 255) * (256 - ax) + (p11 >> c & 255) * ax;
+                    o |= (top * (256 - ay) + bot * ay + 32768) >> 16 << c;
+                }
+                filtered[i] = o;
+            }
+        }
+        return;
+    }
     if (map_f == 3) {                           /* TV: livelier colours, which bleed into the pixels beside them */
         int x, y, c;
         for (y = 0; y < NX_H; y++)
@@ -365,7 +398,7 @@ static void paint(HDC dc) {
     RECT r; int w, h, e, dw, dh, x, y;
     GetClientRect(window, &r); w = r.right; h = r.bottom;
     e = min(w / NX_W, h / NX_H);
-    if (e < 1 || fill) { dw = min(w, h * NX_W / NX_H); dh = dw * NX_H / NX_W; } else { dw = NX_W * e; dh = NX_H * e; }
+    if (e < 1 || fill || filter == SHARP) { dw = min(w, h * NX_W / NX_H); dh = dw * NX_H / NX_W; } else { dw = NX_W * e; dh = NX_H * e; }
     x = (w - dw) / 2; y = (h - dh) / 2;
     if (filter && filter_tables(filter, dw, dh)) {
         bi.h.biWidth = dw; bi.h.biHeight = -dh;
