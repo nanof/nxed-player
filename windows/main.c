@@ -548,9 +548,9 @@ static void paint(HDC dc) {
         static const wchar_t *keys =
             L"F1\tthis help\nF2\trecord a game / stop\nF3 / F4\tvolume down / up\nF5 / F9\tsave / load the game\nF6\tborder on / off\n"
             L"F7\tscreen filter (or right click)\nF8\tfill the window\nF11\tfull screen (or Alt+Enter)\nF12\trestart\nPause\tpause\n"
-            L"Tab / Ctrl\tSymbol Shift\nShift\tCaps Shift\n\nAny key goes back to the game";
+            L"Tab / Ctrl\tSymbol Shift\nShift\tCaps Shift\n\nAny key goes back to the game\n\nNXED Player, by nxed";
         static HFONT font; RECT c;
-        int bw = min(w - 16, 440), bh = min(h - 16, 380);
+        int bw = min(w - 16, 440), bh = min(h - 16, 470);
         if (!font) font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
         c.left = (w - bw) / 2; c.top = (h - bh) / 2; c.right = c.left + bw; c.bottom = c.top + bh;
         FillRect(dc, &c, GetStockObject(BLACK_BRUSH)); FrameRect(dc, &c, GetStockObject(GRAY_BRUSH));
